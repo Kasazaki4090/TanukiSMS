@@ -1,0 +1,29 @@
+# Gradle & Build outputs
+.gradle/
+build/
+**/build/
+out/
+*.apk
+*.aab
+*.dex
+*.so
+*.zip
+
+# IDE & Local config
+.idea/
+*.iml
+.vscode/
+local.properties
+
+# Signing keys & secrets (NEVER commit)
+*.jks
+*.keystore
+*.p12
+*.der
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Partition temporary boards
+**/TODO_PARTITION_*.md

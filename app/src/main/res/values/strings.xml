@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">TanukiSMS 狸短信</string>
+    <string name="accessibility_service_label">TanukiSMS 验证码自动填充</string>
+    <string name="accessibility_service_description">当 Root 自动上屏不可用时，使用无障碍服务将提取的短信验证码自动填入当前焦点输入框。</string>
+</resources>

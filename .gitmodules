@@ -1,0 +1,6 @@
+[submodule "reference/NekoSMS"]
+	path = reference/NekoSMS
+	url = https://github.com/Kasazaki4090/NekoSMS.git
+[submodule "reference/XposedSmsCode"]
+	path = reference/XposedSmsCode
+	url = https://github.com/magisk317/XposedSmsCode.git

@@ -1,0 +1,151 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": 1764556060000,
+  "settings": {
+    "enabled": true,
+    "whitelistContacts": true,
+    "otpEnabled": true,
+    "protectOtpFromBlacklist": true,
+    "otpActions": {
+      "autoInput": true,
+      "autoInputMode": "root_then_accessibility",
+      "autoInputDelayMs": 200,
+      "copyToClipboard": true,
+      "showNotification": true,
+      "autoCancelNotificationSec": 30,
+      "markAsRead": false,
+      "deleteSms": false
+    }
+  },
+  "otpConfig": {
+    "keywordsRegex": "验证码|校验码|检验码|确认码|激活码|动态码|安全码|验证代码|校验代码|检验代码|激活代码|确认代码|动态代码|安全代码|登入码|认证码|识别码|短信口令|动态密码|交易码|上网密码|随机码|动态口令|驗證碼|校驗碼|檢驗碼|確認碼|激活碼|動態碼|驗證代碼|校驗代碼|檢驗代碼|確認代碼|激活代碼|動態代碼|登入碼|認證碼|識別碼|認証コード|確認コード|ワンタイムパスワード|(?i)\\b(otp|verification|verify|pin|passcode|password|code|secure\\s*code)\\b",
+    "customRules": []
+  },
+  "filters": [
+    {
+      "id": "allow-otp-smscode",
+      "enabled": true,
+      "priority": 10,
+      "action": "allow",
+      "note": "验证码/口令白名单（融合 XposedSmsCode 默认关键词）",
+      "sender": null,
+      "body": {
+        "mode": "regex",
+        "pattern": "[验校检确激动安登认识交上随短驗確動檢認識][证验认活态全信易网机入別證驗認態][代密]?(码|碼|口令)|認証コード|確認コード|(?i)\\b(otp|verification|verify|pin|passcode|password|code|secure\\s*code)\\b",
+        "caseSensitive": false
+      }
+    },
+    {
+      "id": "allow-bank-transactions",
+      "enabled": true,
+      "priority": 15,
+      "action": "allow",
+      "note": "银行真动账/账单/风控安全提醒白名单（不放行贷款广告）",
+      "sender": null,
+      "body": {
+        "mode": "regex",
+        "pattern": "(尾号|账户|银行卡|信用卡).{0,20}(消费|支出|收入|转入|转出|汇入|扣款|扣费|入账|到账|提现|还款|退款|冲正|交易|余额|冻结|解冻|挂失|密码)|(出账|本期账单|最低还款|还款日|自动扣款|代扣成功|缴费成功)",
+        "caseSensitive": false
+      }
+    },
+    {
+      "id": "allow-daily-services",
+      "enabled": true,
+      "priority": 20,
+      "action": "allow",
+      "note": "快递/物流/出行/生活/政务真通知白名单",
+      "sender": null,
+      "body": {
+        "mode": "regex",
+        "pattern": "台风|订单支付|流量提醒|保单|上门|揽件|未接|电子发票|快递|汇丰|高德酒店|取件码|凭码|驿站|快递柜|丰巢|菜鸟|兔喜|妈妈驿站|派送|派件|已签收|已投递|已送达|已到柜|自提|顺丰|京东物流|航班|登机口|车次|检票口|候车室|停水|停电|燃气|电费|水费|挂号|就诊|体检|缴费通知",
+        "caseSensitive": false
+      }
+    },
+    {
+      "id": "block-bank-loan-ads",
+      "enabled": true,
+      "priority": 95,
+      "action": "block",
+      "note": "银行/网贷/信用卡分期与提额广告",
+      "sender": null,
+      "body": {
+        "mode": "regex",
+        "pattern": "(预授信|备用金|消费贷|信用贷|闪电贷|好享贷|e招贷|借呗|白条|分期享|账单分期|现金分期|临时额度|固定额度|可借额度|年化利率|日利率|放款|免息券|提额|授信额度).{0,30}(领取|申请|开通|办理|退订|回[Tt]|点击|详询|查收)",
+        "caseSensitive": false
+      }
+    },
+    {
+      "id": "block-106-marketing",
+      "enabled": true,
+      "priority": 100,
+      "action": "block",
+      "note": "106 营销退订短信",
+      "sender": {
+        "mode": "regex",
+        "pattern": "^0?106.*$",
+        "caseSensitive": false
+      },
+      "body": {
+        "mode": "regex",
+        "pattern": "[拒退购复详回Tt][拒回复退TtdD]",
+        "caseSensitive": false
+      }
+    },
+    {
+      "id": "block-10001-promo",
+      "enabled": true,
+      "priority": 110,
+      "action": "block",
+      "note": "10001 营销推广",
+      "sender": {
+        "mode": "contains",
+        "pattern": "10001",
+        "caseSensitive": false
+      },
+      "body": {
+        "mode": "regex",
+        "pattern": "[抢购]?.*\\d+元",
+        "caseSensitive": false
+      }
+    },
+    {
+      "id": "block-foreign-or-malformed-intl",
+      "enabled": true,
+      "priority": 120,
+      "action": "block",
+      "note": "境外及非标准 +86 号码",
+      "sender": {
+        "mode": "regex",
+        "pattern": "^(\\+|00)((?!86).*|(86\\d{10}))$",
+        "caseSensitive": false
+      },
+      "body": null
+    },
+    {
+      "id": "block-spam-keywords",
+      "enabled": true,
+      "priority": 130,
+      "action": "block",
+      "note": "通用垃圾/公益/导流/网址关键词（精准匹配微信缩写 V/v，放行英文单词）",
+      "sender": null,
+      "body": {
+        "mode": "regex",
+        "pattern": "公益短信|诈骗|(?:[\\u4e00-\\u9fa5+][Vv]|[Vv][\\u4e00-\\u9fa5]|(?<![a-zA-Z0-9])[Vv](?![a-zA-Z0-9]))|薇|力口|反诈|宣传|推进|强化|com|cn",
+        "caseSensitive": false
+      }
+    },
+    {
+      "id": "block-10016",
+      "enabled": true,
+      "priority": 140,
+      "action": "block",
+      "note": "10016 营销号（由原 contains:*10016 修正为 wildcard）",
+      "sender": {
+        "mode": "wildcard",
+        "pattern": "*10016",
+        "caseSensitive": false
+      },
+      "body": null
+    }
+  ]
+}
