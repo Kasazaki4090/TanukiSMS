@@ -49,5 +49,12 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/accessibility_service_config" />
         </service>
+
+        <!-- Root-free AOSP/LineageOS built-in telephony bridge provider -->
+        <provider
+            android:name=".provider.TanukiTelephonyProvider"
+            android:authorities="io.github.tanukisms.telephony"
+            android:exported="true"
+            android:permission="android.permission.RECEIVE_SMS" />
     </application>
 </manifest>

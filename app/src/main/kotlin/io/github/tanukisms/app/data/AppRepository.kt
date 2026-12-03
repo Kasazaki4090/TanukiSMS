@@ -43,7 +43,9 @@ class AppRepository(
         context.getSharedPreferences("tanuki_prefs", Context.MODE_PRIVATE)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    private val _mockMode = MutableStateFlow(prefs.getBoolean(KEY_MOCK_MODE, true))
+    private val _mockMode = MutableStateFlow(
+        prefs.getBoolean(KEY_MOCK_MODE, !ipcClient.isSystemBuiltIn()),
+    )
     val mockMode: StateFlow<Boolean> = _mockMode.asStateFlow()
 
     private val _rules = MutableStateFlow(RulesSnapshot())
@@ -116,16 +118,63 @@ class AppRepository(
     }
 
     suspend fun simulateIncomingSms(sender: String, body: String, isContact: Boolean): SmsDecision {
-        val now = System.currentTimeMillis()
-        val decision = evaluateSandbox(sender, body, isContact)
-        val eventId = "mock-$now-${UUID.randomUUID().toString().take(6)}"
+        return evaluateAndRecordSms(
+            sender = sender,
+            body = body,
+            subId = 1,
+            phoneId = 0,
+            timestamp = System.currentTimeMillis(),
+            isContact = isContact,
+            isMock = true,
+        )
+    }
+
+    suspend fun handleSystemBuiltInSms(
+        sender: String,
+        body: String,
+        subId: Int,
+        phoneId: Int,
+        timestamp: Long,
+        isContact: Boolean,
+    ): SmsDecision {
+        return evaluateAndRecordSms(
+            sender = sender,
+            body = body,
+            subId = subId,
+            phoneId = phoneId,
+            timestamp = timestamp,
+            isContact = isContact,
+            isMock = false,
+        )
+    }
+
+    private suspend fun evaluateAndRecordSms(
+        sender: String,
+        body: String,
+        subId: Int,
+        phoneId: Int,
+        timestamp: Long,
+        isContact: Boolean,
+        isMock: Boolean,
+    ): SmsDecision {
+        val decision = SmsDecisionEngine(_rules.value).evaluate(
+            SmsInput(
+                sender = sender.trim(),
+                body = body,
+                subId = subId,
+                timestamp = timestamp,
+                isContact = isContact,
+            ),
+        )
+        val prefix = if (isMock) "mock" else "aosp"
+        val eventId = "$prefix-$timestamp-${UUID.randomUUID().toString().take(6)}"
         val dto: SmsEventDto? = when (decision) {
             is SmsDecision.OtpAllow -> SmsEventDto(
                 eventId = eventId,
                 eventType = SmsEventType.OTP_EXTRACTED,
-                timestamp = now,
-                subId = 1,
-                phoneId = 0,
+                timestamp = timestamp,
+                subId = subId,
+                phoneId = phoneId,
                 sender = sender.trim(),
                 body = body,
                 matchedRuleId = decision.matchedAllowRule?.id ?: decision.otp.matchedCustomRuleId,
@@ -137,9 +186,9 @@ class AppRepository(
             is SmsDecision.OtpBlock -> SmsEventDto(
                 eventId = eventId,
                 eventType = SmsEventType.OTP_BLOCKED,
-                timestamp = now,
-                subId = 1,
-                phoneId = 0,
+                timestamp = timestamp,
+                subId = subId,
+                phoneId = phoneId,
                 sender = sender.trim(),
                 body = body,
                 matchedRuleId = decision.matchedBlockRule.id,
@@ -151,9 +200,9 @@ class AppRepository(
             is SmsDecision.Block -> SmsEventDto(
                 eventId = eventId,
                 eventType = SmsEventType.BLOCKED,
-                timestamp = now,
-                subId = 1,
-                phoneId = 0,
+                timestamp = timestamp,
+                subId = subId,
+                phoneId = phoneId,
                 sender = sender.trim(),
                 body = body,
                 matchedRuleId = decision.matchedRule.id,
@@ -163,7 +212,7 @@ class AppRepository(
         }
 
         if (dto != null) {
-            dao.insertAll(listOf(SmsEventEntity.fromDto(dto, isMock = true)))
+            dao.insertAll(listOf(SmsEventEntity.fromDto(dto, isMock = isMock)))
         }
         return decision
     }

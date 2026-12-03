@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Install to /system_ext/etc/permissions/privapp-permissions-tanukisms.xml
+-->
+<permissions>
+    <privapp-permissions package="io.github.tanukisms.app">
+        <permission name="android.permission.READ_CONTACTS" />
+        <permission name="android.permission.RECEIVE_SMS" />
+        <permission name="android.permission.READ_SMS" />
+        <permission name="android.permission.WRITE_SMS" />
+        <permission name="android.permission.POST_NOTIFICATIONS" />
+        <permission name="android.permission.WRITE_SECURE_SETTINGS" />
+        <permission name="android.permission.INJECT_EVENTS" />
+    </privapp-permissions>
+</permissions>

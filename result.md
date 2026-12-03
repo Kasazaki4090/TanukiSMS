@@ -119,3 +119,26 @@
     4. **系统组件**：`receiver/EventWakeReceiver.kt`、`receiver/NotificationActionReceiver.kt`、`notification/TanukiNotificationHelper.kt`、`service/AutoInputAccessibilityService.kt`。
 * **验证**：
   - `.\gradlew.bat :app:assembleDebug`：**`BUILD SUCCESSFUL`**（0 错误，成功生成 `app/build/outputs/apk/debug/app-debug.apk`）。
+
+
+---
+
+### 记录 6：MD3 扁平主题图标 + `AOSP-buildin/` 免 Root 系统内置方案完成
+
+* **时间**：`2026-12-03 (UTC+8)`
+* **客户端（Agent）**：`Antigravity`
+* **背景与实现**：
+  - 为 `app/` 制作并适配了 Material Design 3 扁平几何风格（棕灰狸/貉子抱信封）的 Adaptive Icon 与全分辨率 `mipmap-*` 图标资源。
+  - 补全 **`AOSP-buildin/`**，支持直接编译内置到 LineageOS / AOSP / Evolution X / DerpFest 等类原生 ROM 的 `system_ext/priv-app`，**无需 Root 与 Zygisk**。
+  - **核心成果与文件清单**：
+    1. **图标资源 (`app/src/main/res/`)**：`ic_launcher-playstore.png`、`values/colors.xml`（`#A29283`）、`mipmap-anydpi-v26/ic_launcher*.xml` 及 `mipmap-{mdpi,hdpi,xhdpi,xxhdpi,xxxhdpi}`。
+    2. **ROM 集成配置 (`AOSP-buildin/`)**：
+       - `README.md`：LineageOS / AOSP / Evolution X / DerpFest 完整集成步骤。
+       - `tanukisms.mk`：产品 Makefile（`PRODUCT_PACKAGES += TanukiSMS privapp-permissions-tanukisms.xml`）。
+       - `priv-app/Android.bp`、`privapp-permissions-tanukisms.xml`、`sepolicy/private/radio.te`：`system_ext/priv-app`（`platform` 签名）构建描述与权限/SELinux 策略。
+       - `patches/TanukiSmsBridge.java` & `0001-telephony-InboundSmsHandler-TanukiSMS-hook.patch`：`InboundSmsHandler.dispatchIntent` 极简 10 行 Fail-Open 桥接补丁，经 `ContentResolver.call("content://io.github.tanukisms.telephony", "evaluate", ...)` 同步判定，拦截后自动清理 Raw 表并结束状态机。
+    3. **管理端免 Root 原生桥接 (`app/`)**：
+       - `provider/TanukiTelephonyProvider.kt`：校检 `PHONE_UID`/`SYSTEM_UID` 后调用 `SmsDecisionEngine` 判定、落库 Room 并触发剪贴板/通知/无障碍自动上屏。
+       - `IpcBridgeClient.kt` & `AppRepository.kt`：自动识别 `FLAG_SYSTEM`/`FLAG_UPDATED_SYSTEM_APP` 并显示「AOSP 系统内置版（免 Root）」运行状态。
+* **验证**：
+  - `.\gradlew.bat :core-rules:test :ipc-bridge:test :app:assembleDebug --console=plain`：**`BUILD SUCCESSFUL`**。

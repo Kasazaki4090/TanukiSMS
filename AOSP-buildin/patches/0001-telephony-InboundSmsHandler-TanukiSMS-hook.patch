@@ -1,0 +1,37 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: TanukiSMS <tanukisms@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 17:12:00 +0800
+Subject: [PATCH] telephony: hook InboundSmsHandler.dispatchIntent for TanukiSMS
+
+Fail-open evaluation via TanukiSmsBridge before broadcasting SMS_DELIVER_ACTION.
+When TanukiSMS returns shouldBlock=true, clean up the raw table and complete the
+delivering state machine without broadcasting to the default SMS app.
+---
+ .../com/android/internal/telephony/InboundSmsHandler.java | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/src/java/com/android/internal/telephony/InboundSmsHandler.java b/src/java/com/android/internal/telephony/InboundSmsHandler.java
+--- a/src/java/com/android/internal/telephony/InboundSmsHandler.java
++++ b/src/java/com/android/internal/telephony/InboundSmsHandler.java
+@@ -1,6 +1,17 @@
+     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
+     public void dispatchIntent(Intent intent, String permission, String appOp,
+             Bundle opts, BroadcastReceiver resultReceiver, UserHandle user, int subId) {
++        if (TanukiSmsBridge.shouldBlockSms(mContext, intent, subId, mPhone.getPhoneId())) {
++            if (resultReceiver instanceof SmsBroadcastReceiver) {
++                SmsBroadcastReceiver smsReceiver = (SmsBroadcastReceiver) resultReceiver;
++                long token = Binder.clearCallingIdentity();
++                try {
++                    deleteFromRawTable(smsReceiver.mDeleteWhere, smsReceiver.mDeleteWhereArgs,
++                            MARK_DELETED);
++                } finally {
++                    Binder.restoreCallingIdentity(token);
++                }
++            }
++            sendMessage(EVENT_BROADCAST_COMPLETE);
++            return;
++        }
+         intent.addFlags(Intent.FLAG_RECEIVER_NO_REPLACE_PENDING);
+         // ...
+-- 
+2.45.0

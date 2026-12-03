@@ -1,0 +1,4 @@
+# Allow com.android.phone (radio) to query TanukiSMS ContentProvider (priv_app)
+# Merge into system/sepolicy/private/radio.te or vendor/lineage sepolicy if needed.
+allow radio priv_app:binder call;
+allow priv_app radio:binder transfer;

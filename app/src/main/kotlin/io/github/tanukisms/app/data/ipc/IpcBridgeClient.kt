@@ -1,6 +1,7 @@
 package io.github.tanukisms.app.data.ipc
 
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import io.github.tanukisms.ipc.IpcConstants
 import io.github.tanukisms.ipc.SmsEventDto
 import io.github.tanukisms.rules.codec.RuleCodec
@@ -30,6 +31,12 @@ class IpcBridgeClient(private val context: Context) {
     private val localRulesFile: File
         get() = File(context.filesDir, "rules.json")
 
+    fun isSystemBuiltIn(): Boolean {
+        val flags = context.applicationInfo.flags
+        return (flags and ApplicationInfo.FLAG_SYSTEM) != 0 ||
+            (flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
+    }
+
     suspend fun checkRootAvailable(): Boolean = withContext(Dispatchers.IO) {
         runSuCommand("id").getOrNull()?.contains("uid=0") == true
     }
@@ -44,6 +51,17 @@ class IpcBridgeClient(private val context: Context) {
                 lastHeartbeatMs = System.currentTimeMillis(),
                 rootAvailable = false,
                 mockMode = true,
+            )
+        }
+        if (isSystemBuiltIn()) {
+            return@withContext ModuleStatus(
+                active = true,
+                hookOk = true,
+                moduleVersion = "AOSP 系统内置版",
+                hookDetail = "已作为 system_ext/priv-app 原生运行（免 Root）",
+                lastHeartbeatMs = System.currentTimeMillis(),
+                rootAvailable = false,
+                mockMode = false,
             )
         }
         val rootOk = checkRootAvailable()

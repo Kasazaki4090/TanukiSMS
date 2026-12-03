@@ -1,0 +1,22 @@
+// Place at packages/apps/TanukiSMS/Android.bp alongside prebuilt/TanukiSMS.apk
+
+android_app_import {
+    name: "TanukiSMS",
+    apk: "prebuilt/TanukiSMS.apk",
+    certificate: "platform",
+    privileged: true,
+    system_ext_specific: true,
+    dex_preopt: {
+        enabled: false,
+    },
+    required: [
+        "privapp-permissions-tanukisms.xml",
+    ],
+}
+
+prebuilt_etc {
+    name: "privapp-permissions-tanukisms.xml",
+    src: "privapp-permissions-tanukisms.xml",
+    sub_dir: "permissions",
+    system_ext_specific: true,
+}
