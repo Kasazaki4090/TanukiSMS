@@ -19,17 +19,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.AccessibilityNew
-import androidx.compose.material.icons.filled.FileUpload
-import androidx.compose.material.icons.filled.FilterList
-import androidx.compose.material.icons.filled.Science
-import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
@@ -49,13 +47,13 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import io.github.tanukisms.app.ui.MainViewModel
+import io.github.tanukisms.app.ui.common.TanukiIcons
 import io.github.tanukisms.rules.model.AutoInputMode
 import io.github.tanukisms.rules.model.RulesSnapshot
 
 @Composable
 fun SettingsScreen(
     rules: RulesSnapshot,
-    mockMode: Boolean,
     viewModel: MainViewModel,
     onOpenFilterRules: () -> Unit,
     onOpenOtpRules: () -> Unit,
@@ -67,6 +65,8 @@ fun SettingsScreen(
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
     val scrollState = rememberScrollState()
     var showAutoInputModeDialog by remember { mutableStateOf(false) }
+    var showDelayDialog by remember { mutableStateOf(false) }
+    var showIntervalDialog by remember { mutableStateOf(false) }
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -137,10 +137,33 @@ fun SettingsScreen(
                     onClick = { showAutoInputModeDialog = true },
                 )
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                SwitchPreferenceRow(
+                    title = "自动输入后回车",
+                    subtitle = "填入验证码后自动发送 Enter / IME 确认按键",
+                    checked = otpActions.autoEnter,
+                    onCheckedChange = { viewModel.updateOtpActions(autoEnter = it) },
+                )
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                ActionPreferenceRow(
+                    title = "自动输入延迟",
+                    subtitle = "${otpActions.autoInputDelayMs} ms（收到短信后等待输入法/焦点就绪）",
+                    onClick = { showDelayDialog = true },
+                )
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                ActionPreferenceRow(
+                    title = "逐字符输入间隔",
+                    subtitle = if (otpActions.autoInputIntervalMs <= 0L) {
+                        "0 ms（整串一次性输入）"
+                    } else {
+                        "${otpActions.autoInputIntervalMs} ms / 字符"
+                    },
+                    onClick = { showIntervalDialog = true },
+                )
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                 ActionPreferenceRow(
                     title = "系统无障碍服务设置",
                     subtitle = "当 Root 输入不可用时作为备选上屏通道",
-                    icon = Icons.Default.AccessibilityNew,
+                    icon = TanukiIcons.AccessibilityNew,
                     onClick = {
                         context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                     },
@@ -151,6 +174,13 @@ fun SettingsScreen(
                     subtitle = "提取验证码后立即写入系统剪贴板",
                     checked = otpActions.copyToClipboard,
                     onCheckedChange = { viewModel.updateOtpActions(copyToClipboard = it) },
+                )
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                SwitchPreferenceRow(
+                    title = "显示验证码 Toast 提示",
+                    subtitle = "提取验证码后在屏幕下方弹出短提示（XposedSmsCode 风格）",
+                    checked = otpActions.showToast,
+                    onCheckedChange = { viewModel.updateOtpActions(showToast = it) },
                 )
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                 SwitchPreferenceRow(
@@ -180,39 +210,29 @@ fun SettingsScreen(
                 ActionPreferenceRow(
                     title = "黑白名单拦截规则",
                     subtitle = "管理发件人与正文拦截/放行规则（共 ${rules.filters.size} 条）",
-                    icon = Icons.Default.FilterList,
+                    icon = TanukiIcons.FilterList,
                     onClick = onOpenFilterRules,
                 )
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                 ActionPreferenceRow(
                     title = "验证码提取规则与关键词",
                     subtitle = "自定义品牌提取正则与关键词（共 ${rules.otpConfig.customRules.size} 条）",
-                    icon = Icons.Default.Tune,
+                    icon = TanukiIcons.Tune,
                     onClick = onOpenOtpRules,
                 )
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                 ActionPreferenceRow(
                     title = "规则测试沙盒",
                     subtitle = "输入任意发件人与正文实时预览判定与提取结果",
-                    icon = Icons.Default.Science,
+                    icon = TanukiIcons.Science,
                     onClick = onOpenSandbox,
                 )
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                 ActionPreferenceRow(
                     title = "导入 / 导出 JSON",
                     subtitle = "支持 TanukiSMS v1、NekoSMS v3 与 XposedSmsCode 规则迁移",
-                    icon = Icons.Default.FileUpload,
+                    icon = TanukiIcons.FileUpload,
                     onClick = onOpenJsonImportExport,
-                )
-            }
-
-            // Section 4: 调试与 IPC 模式
-            SettingsGroupCard(title = "IPC 与调试") {
-                SwitchPreferenceRow(
-                    title = "Mock IPC 沙盒模式",
-                    subtitle = "未刷入 Zygisk 模块时使用内存模拟事件，方便本地测试",
-                    checked = mockMode,
-                    onCheckedChange = viewModel::setMockMode,
                 )
             }
         }
@@ -255,6 +275,82 @@ fun SettingsScreen(
             },
         )
     }
+
+    if (showDelayDialog) {
+        NumberInputDialog(
+            title = "设置自动输入延迟 (ms)",
+            initialValue = rules.settings.otpActions.autoInputDelayMs,
+            presets = listOf(0L, 200L, 500L, 1000L),
+            maxValue = 5000L,
+            onDismiss = { showDelayDialog = false },
+            onConfirm = { ms ->
+                viewModel.updateOtpActions(autoInputDelayMs = ms)
+                showDelayDialog = false
+            },
+        )
+    }
+
+    if (showIntervalDialog) {
+        NumberInputDialog(
+            title = "设置逐字符输入间隔 (ms)",
+            initialValue = rules.settings.otpActions.autoInputIntervalMs,
+            presets = listOf(0L, 50L, 80L, 150L),
+            maxValue = 1000L,
+            onDismiss = { showIntervalDialog = false },
+            onConfirm = { ms ->
+                viewModel.updateOtpActions(autoInputIntervalMs = ms)
+                showIntervalDialog = false
+            },
+        )
+    }
+}
+
+@Composable
+private fun NumberInputDialog(
+    title: String,
+    initialValue: Long,
+    presets: List<Long>,
+    maxValue: Long,
+    onDismiss: () -> Unit,
+    onConfirm: (Long) -> Unit,
+) {
+    var text by remember(initialValue) { mutableStateOf(initialValue.toString()) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    presets.forEach { preset ->
+                        AssistChip(
+                            onClick = { text = preset.toString() },
+                            label = { Text("${preset}ms") },
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it.filter(Char::isDigit) },
+                    label = { Text("毫秒 (0 ~ $maxValue)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            Button(onClick = {
+                val parsed = (text.toLongOrNull() ?: initialValue).coerceIn(0L, maxValue)
+                onConfirm(parsed)
+            }) {
+                Text("保存")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("取消")
+            }
+        },
+    )
 }
 
 private fun autoInputModeLabel(mode: AutoInputMode): String = when (mode) {

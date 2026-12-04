@@ -183,6 +183,8 @@ object TanukiAgentEntry {
                         companionClient.requestAutoInput(
                             code = decision.otp.code,
                             delayMs = decision.actions.autoInputDelayMs,
+                            intervalMs = decision.actions.autoInputIntervalMs,
+                            autoEnter = decision.actions.autoEnter,
                         )?.ok == true
                     } else {
                         false
@@ -204,6 +206,15 @@ object TanukiAgentEntry {
                             autoInputTriggered = autoInputTriggered,
                         ),
                     )
+                    if (decision.actions.markAsRead || decision.actions.deleteSms) {
+                        InboundSmsReflector.schedulePostOtpInboxAction(
+                            context = phoneContext,
+                            sender = sender,
+                            body = body,
+                            markAsRead = decision.actions.markAsRead,
+                            deleteSms = decision.actions.deleteSms,
+                        )
+                    }
                     false
                 }
             }

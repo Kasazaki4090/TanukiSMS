@@ -19,7 +19,7 @@ constexpr uint16_t CMD_AUTO_INPUT  = 0x0004u;
 // Internal companion command used during postAppSpecialize to stream agent.dex
 constexpr uint16_t CMD_GET_AGENT_DEX = 0x00F0u;
 
-constexpr const char *MODULE_VERSION = "0.1.0";
+constexpr const char *MODULE_VERSION = "0.1.2";
 constexpr const char *DATA_ROOT_DIR  = "/data/adb/tanukisms";
 constexpr const char *RULES_PATH     = "/data/adb/tanukisms/rules.json";
 constexpr const char *STATUS_PATH    = "/data/adb/tanukisms/status.json";

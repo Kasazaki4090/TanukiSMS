@@ -102,6 +102,8 @@ data class ReportEventResponse(
 data class AutoInputRequest(
     val code: String,
     val delayMs: Long = 200L,
+    val intervalMs: Long = 0L,
+    val autoEnter: Boolean = false,
 ) {
     fun isValidCode(): Boolean = IpcConstants.SAFE_OTP_CODE_REGEX.matches(code)
 }

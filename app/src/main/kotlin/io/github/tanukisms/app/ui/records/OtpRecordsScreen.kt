@@ -23,13 +23,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.DeleteSweep
-import androidx.compose.material.icons.filled.MarkEmailRead
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.SelectAll
-import androidx.compose.material.icons.filled.Tune
+import io.github.tanukisms.app.ui.common.TanukiIcons
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
@@ -101,7 +97,7 @@ fun OtpRecordsScreen(
                                 }
                             },
                         ) {
-                            Icon(Icons.Default.SelectAll, contentDescription = "全选")
+                            Icon(TanukiIcons.SelectAll, contentDescription = "全选")
                         }
                         IconButton(
                             onClick = {
@@ -125,11 +121,11 @@ fun OtpRecordsScreen(
                             Icon(Icons.Default.Search, contentDescription = "搜索")
                         }
                         IconButton(onClick = onOpenOtpRules) {
-                            Icon(Icons.Default.Tune, contentDescription = "验证码提取规则")
+                            Icon(TanukiIcons.Tune, contentDescription = "验证码提取规则")
                         }
                         if (records.isNotEmpty()) {
                             IconButton(onClick = { confirmClearAll = true }) {
-                                Icon(Icons.Default.DeleteSweep, contentDescription = "清空记录")
+                                Icon(TanukiIcons.DeleteSweep, contentDescription = "清空记录")
                             }
                         }
                     },
@@ -171,7 +167,7 @@ fun OtpRecordsScreen(
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(
-                            Icons.Default.MarkEmailRead,
+                            TanukiIcons.MarkEmailRead,
                             contentDescription = null,
                             modifier = Modifier.size(48.dp),
                             tint = MaterialTheme.colorScheme.outline,
@@ -285,7 +281,7 @@ fun OtpRecordsScreen(
                                                 )
                                                 Spacer(modifier = Modifier.width(6.dp))
                                                 Icon(
-                                                    Icons.Default.ContentCopy,
+                                                    TanukiIcons.ContentCopy,
                                                     contentDescription = "复制",
                                                     modifier = Modifier.size(15.dp),
                                                 )

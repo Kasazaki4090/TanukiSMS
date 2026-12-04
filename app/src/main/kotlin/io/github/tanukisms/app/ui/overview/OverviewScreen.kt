@@ -18,18 +18,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.DeleteSweep
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.FileUpload
-import androidx.compose.material.icons.filled.MarkEmailRead
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Science
-import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ElevatedCard
@@ -39,7 +30,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
@@ -56,6 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.tanukisms.app.BuildConfig
 import io.github.tanukisms.app.data.ipc.ModuleStatus
+import io.github.tanukisms.app.ui.common.TanukiIcons
 import io.github.tanukisms.app.ui.common.formatTimestamp
 import io.github.tanukisms.rules.model.RulesSnapshot
 
@@ -63,7 +54,6 @@ import io.github.tanukisms.rules.model.RulesSnapshot
 fun OverviewScreen(
     status: ModuleStatus,
     rules: RulesSnapshot,
-    mockMode: Boolean,
     todayOtpCount: Int,
     todaySpamCount: Int,
     totalOtpCount: Int,
@@ -73,8 +63,6 @@ fun OverviewScreen(
     onOpenSpamTab: () -> Unit,
     onOpenSandbox: () -> Unit,
     onOpenJsonImport: () -> Unit,
-    onSimulateOtp: () -> Unit,
-    onSimulateSpam: () -> Unit,
     bottomPadding: PaddingValues,
 ) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
@@ -137,7 +125,7 @@ fun OverviewScreen(
                     ) {
                         Icon(
                             imageVector = when {
-                                !rules.settings.enabled -> Icons.Default.Shield
+                                !rules.settings.enabled -> TanukiIcons.Shield
                                 isHealthy -> Icons.Default.CheckCircle
                                 else -> Icons.Default.Warning
                             },
@@ -149,7 +137,7 @@ fun OverviewScreen(
                             Text(
                                 text = when {
                                     !rules.settings.enabled -> "总开关已暂停"
-                                    mockMode -> "已激活 (Mock IPC 沙盒模式)"
+                                    status.systemBuiltIn -> "系统内置已激活（免 Root）"
                                     isHealthy -> "Zygisk 模块已激活"
                                     else -> "模块未激活"
                                 },
@@ -162,7 +150,7 @@ fun OverviewScreen(
                             )
                         }
                         Icon(
-                            imageVector = if (showDiagnostics) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                            imageVector = if (showDiagnostics) TanukiIcons.ExpandLess else TanukiIcons.ExpandMore,
                             contentDescription = "展开诊断",
                         )
                     }
@@ -176,7 +164,7 @@ fun OverviewScreen(
                             Spacer(modifier = Modifier.height(4.dp))
                             DiagnosticRow("模块版本", status.moduleVersion)
                             DiagnosticRow("设备型号", "${status.manufacturer} ${status.model} (API ${status.sdkInt})")
-                            DiagnosticRow("Root 权限", if (status.rootAvailable) "已授予" else "未授予")
+                            DiagnosticRow("运行模式", if (status.systemBuiltIn) "AOSP 内置" else if (status.rootAvailable) "Zygisk + Root" else "未授权")
                             DiagnosticRow("最近心跳", formatTimestamp(status.lastHeartbeatMs))
                         }
                     }
@@ -190,7 +178,7 @@ fun OverviewScreen(
             ) {
                 StatCard(
                     modifier = Modifier.weight(1f),
-                    icon = Icons.Default.MarkEmailRead,
+                    icon = TanukiIcons.MarkEmailRead,
                     title = "今日验证码",
                     todayCount = todayOtpCount,
                     totalCount = totalOtpCount,
@@ -198,7 +186,7 @@ fun OverviewScreen(
                 )
                 StatCard(
                     modifier = Modifier.weight(1f),
-                    icon = Icons.Default.DeleteSweep,
+                    icon = TanukiIcons.DeleteSweep,
                     title = "今日拦截垃圾",
                     todayCount = todaySpamCount,
                     totalCount = totalSpamCount,
@@ -225,7 +213,7 @@ fun OverviewScreen(
                             onClick = onOpenSandbox,
                             modifier = Modifier.weight(1f),
                         ) {
-                            Icon(Icons.Default.Science, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(TanukiIcons.Science, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("规则测试沙盒")
                         }
@@ -233,38 +221,9 @@ fun OverviewScreen(
                             onClick = onOpenJsonImport,
                             modifier = Modifier.weight(1f),
                         ) {
-                            Icon(Icons.Default.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(TanukiIcons.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("导入 JSON")
-                        }
-                    }
-                    if (mockMode) {
-                        HorizontalDivider()
-                        Text(
-                            text = "Mock IPC 模拟测试（无需 Root）",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            OutlinedButton(
-                                onClick = onSimulateOtp,
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Icon(Icons.Default.BugReport, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("模拟验证码")
-                            }
-                            Button(
-                                onClick = onSimulateSpam,
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Icon(Icons.Default.BugReport, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("模拟垃圾短信")
-                            }
                         }
                     }
                 }

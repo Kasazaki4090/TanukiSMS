@@ -71,8 +71,18 @@ class CompanionClient(
         }
     }
 
-    fun requestAutoInput(code: String, delayMs: Long): AutoInputResponse? {
-        val request = AutoInputRequest(code = code, delayMs = delayMs)
+    fun requestAutoInput(
+        code: String,
+        delayMs: Long,
+        intervalMs: Long = 0L,
+        autoEnter: Boolean = false,
+    ): AutoInputResponse? {
+        val request = AutoInputRequest(
+            code = code,
+            delayMs = delayMs,
+            intervalMs = intervalMs,
+            autoEnter = autoEnter,
+        )
         if (!request.isValidCode()) return AutoInputResponse(ok = false, error = "invalid_code")
         return try {
             val req = IpcConstants.json.encodeToString(request)

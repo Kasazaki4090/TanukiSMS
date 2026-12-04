@@ -3,10 +3,9 @@ package io.github.tanukisms.app.ui
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.DeleteSweep
-import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
+import io.github.tanukisms.app.ui.common.TanukiIcons
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -44,8 +43,8 @@ private enum class TopTab(
     val icon: ImageVector,
 ) {
     OVERVIEW("overview", "概览", Icons.Default.Home),
-    RECORDS("records", "验证码", Icons.Default.History),
-    SPAM_BIN("spam_bin", "回收箱", Icons.Default.DeleteSweep),
+    RECORDS("records", "验证码", TanukiIcons.History),
+    SPAM_BIN("spam_bin", "回收箱", TanukiIcons.DeleteSweep),
     SETTINGS("settings", "设置", Icons.Default.Settings),
 }
 
@@ -64,7 +63,6 @@ fun TanukiApp(viewModel: MainViewModel) {
 
     val rules by viewModel.rules.collectAsStateWithLifecycle()
     val status by viewModel.moduleStatus.collectAsStateWithLifecycle()
-    val mockMode by viewModel.mockMode.collectAsStateWithLifecycle()
     val otpRecords by viewModel.otpRecords.collectAsStateWithLifecycle()
     val spamRecords by viewModel.spamRecords.collectAsStateWithLifecycle()
     val otpQuery by viewModel.otpQuery.collectAsStateWithLifecycle()
@@ -129,7 +127,6 @@ fun TanukiApp(viewModel: MainViewModel) {
                 OverviewScreen(
                     status = status,
                     rules = rules,
-                    mockMode = mockMode,
                     todayOtpCount = todayOtpCount,
                     todaySpamCount = todaySpamCount,
                     totalOtpCount = totalOtpCount,
@@ -139,14 +136,6 @@ fun TanukiApp(viewModel: MainViewModel) {
                     onOpenSpamTab = { navigateTopTab(TopTab.SPAM_BIN) },
                     onOpenSandbox = { navController.navigate(SecondaryRoute.SANDBOX) },
                     onOpenJsonImport = { navController.navigate(SecondaryRoute.JSON_IMPORT_EXPORT) },
-                    onSimulateOtp = {
-                        viewModel.simulateSampleOtp()
-                        showMessage("已模拟接收 1 条验证码短信")
-                    },
-                    onSimulateSpam = {
-                        viewModel.simulateSampleSpam()
-                        showMessage("已模拟拦截 1 条垃圾短信并移入回收箱")
-                    },
                     bottomPadding = bottomPad,
                 )
             }
@@ -180,7 +169,6 @@ fun TanukiApp(viewModel: MainViewModel) {
             composable(TopTab.SETTINGS.route) {
                 SettingsScreen(
                     rules = rules,
-                    mockMode = mockMode,
                     viewModel = viewModel,
                     onOpenFilterRules = { navController.navigate(SecondaryRoute.FILTER_RULES) },
                     onOpenOtpRules = { navController.navigate(SecondaryRoute.OTP_RULES) },
@@ -194,8 +182,6 @@ fun TanukiApp(viewModel: MainViewModel) {
                 RuleSandboxScreen(
                     onBack = { navController.popBackStack() },
                     onEvaluate = viewModel::evaluateSandbox,
-                    onSimulateInsert = viewModel::simulateCustomSms,
-                    onShowMessage = showMessage,
                 )
             }
 

@@ -24,7 +24,6 @@ class MainViewModel(private val repository: AppRepository) : ViewModel() {
 
     val rules: StateFlow<RulesSnapshot> = repository.rules
     val moduleStatus: StateFlow<ModuleStatus> = repository.moduleStatus
-    val mockMode: StateFlow<Boolean> = repository.mockMode
     val messages = repository.messages
 
     val otpQuery = MutableStateFlow("")
@@ -52,10 +51,6 @@ class MainViewModel(private val repository: AppRepository) : ViewModel() {
 
     fun refreshAll() {
         viewModelScope.launch { repository.refreshAll() }
-    }
-
-    fun setMockMode(enabled: Boolean) {
-        viewModelScope.launch { repository.setMockMode(enabled) }
     }
 
     fun setGlobalEnabled(enabled: Boolean) {
@@ -86,7 +81,10 @@ class MainViewModel(private val repository: AppRepository) : ViewModel() {
         autoInput: Boolean? = null,
         autoInputMode: AutoInputMode? = null,
         autoInputDelayMs: Long? = null,
+        autoInputIntervalMs: Long? = null,
+        autoEnter: Boolean? = null,
         copyToClipboard: Boolean? = null,
+        showToast: Boolean? = null,
         showNotification: Boolean? = null,
         markAsRead: Boolean? = null,
         deleteSms: Boolean? = null,
@@ -100,7 +98,10 @@ class MainViewModel(private val repository: AppRepository) : ViewModel() {
                             autoInput = autoInput ?: cur.autoInput,
                             autoInputMode = autoInputMode ?: cur.autoInputMode,
                             autoInputDelayMs = autoInputDelayMs ?: cur.autoInputDelayMs,
+                            autoInputIntervalMs = autoInputIntervalMs ?: cur.autoInputIntervalMs,
+                            autoEnter = autoEnter ?: cur.autoEnter,
                             copyToClipboard = copyToClipboard ?: cur.copyToClipboard,
+                            showToast = showToast ?: cur.showToast,
                             showNotification = showNotification ?: cur.showNotification,
                             markAsRead = markAsRead ?: cur.markAsRead,
                             deleteSms = deleteSms ?: cur.deleteSms,
@@ -121,34 +122,6 @@ class MainViewModel(private val repository: AppRepository) : ViewModel() {
 
     fun evaluateSandbox(sender: String, body: String, isContact: Boolean): SmsDecision =
         repository.evaluateSandbox(sender, body, isContact)
-
-    fun simulateSampleOtp() {
-        viewModelScope.launch {
-            val code = (100000..999999).random().toString()
-            repository.simulateIncomingSms(
-                sender = "106900001234",
-                body = "【Tanuki测试】您的验证码是 $code，5分钟内有效，请勿泄露。",
-                isContact = false,
-            )
-        }
-    }
-
-    fun simulateSampleSpam() {
-        viewModelScope.launch {
-            repository.simulateIncomingSms(
-                sender = "106988886666",
-                body = "【XX金融】尊敬的用户，您已获得预授信备用金20万额度，点击链接立即申请领取，退订回T。",
-                isContact = false,
-            )
-        }
-    }
-
-    fun simulateCustomSms(sender: String, body: String, isContact: Boolean, onDone: (SmsDecision) -> Unit) {
-        viewModelScope.launch {
-            val decision = repository.simulateIncomingSms(sender, body, isContact)
-            onDone(decision)
-        }
-    }
 
     fun restoreSpamAndWhitelist(entity: SmsEventEntity) {
         viewModelScope.launch { repository.restoreSpamAndWhitelist(entity) }

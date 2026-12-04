@@ -1,6 +1,6 @@
 id=tanukisms
 name=TanukiSMS (狸短信)
-version=v0.1.0
-versionCode=1
+version=v0.1.2
+versionCode=3
 author=TanukiSMS
 description=Standalone Zygisk SMS spam blocker & OTP auto-input engine for AOSP / Pixel / Sony / Samsung (Android 11+, no LSPosed required).

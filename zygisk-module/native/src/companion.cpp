@@ -96,6 +96,37 @@ int64_t extract_json_int64(const std::string &json, const std::string &key, int6
     return (endptr != json.c_str() + pos) ? static_cast<int64_t>(val) : fallback;
 }
 
+bool extract_json_bool(const std::string &json, const std::string &key, bool fallback = false) {
+    std::string needle = "\"" + key + "\"";
+    auto pos = json.find(needle);
+    if (pos == std::string::npos) return fallback;
+    pos = json.find(':', pos + needle.size());
+    if (pos == std::string::npos) return fallback;
+    ++pos;
+    while (pos < json.size() && std::isspace(static_cast<unsigned char>(json[pos]))) ++pos;
+    if (json.compare(pos, 4, "true") == 0) return true;
+    if (json.compare(pos, 5, "false") == 0) return false;
+    return fallback;
+}
+
+void exec_and_wait(const char *path, char *const argv[]) {
+    pid_t pid = ::fork();
+    if (pid == 0) {
+        int devnull = ::open("/dev/null", O_RDWR);
+        if (devnull >= 0) {
+            ::dup2(devnull, STDIN_FILENO);
+            ::dup2(devnull, STDOUT_FILENO);
+            ::dup2(devnull, STDERR_FILENO);
+            if (devnull > 2) ::close(devnull);
+        }
+        ::execv(path, argv);
+        ::_exit(127);
+    } else if (pid > 0) {
+        int status = 0;
+        ::waitpid(pid, &status, 0);
+    }
+}
+
 bool is_safe_otp_code(const std::string &code) {
     if (code.size() < 3 || code.size() > 16) return false;
     for (unsigned char c : code) {
@@ -220,12 +251,16 @@ void handle_report_event(int fd, const std::string &req_json) {
 void handle_auto_input(int fd, const std::string &req_json) {
     std::string code = extract_json_string(req_json, "code");
     int64_t delay_ms = extract_json_int64(req_json, "delayMs", 200);
+    int64_t interval_ms = extract_json_int64(req_json, "intervalMs", 0);
+    bool auto_enter = extract_json_bool(req_json, "autoEnter", false);
     if (!is_safe_otp_code(code)) {
         write_json_frame(fd, CMD_AUTO_INPUT, "{\"ok\":false,\"error\":\"invalid_code\"}");
         return;
     }
     if (delay_ms < 0) delay_ms = 0;
     if (delay_ms > 5000) delay_ms = 5000;
+    if (interval_ms < 0) interval_ms = 0;
+    if (interval_ms > 1000) interval_ms = 1000;
 
     // ACK immediately, execute delayed input text asynchronously via fork+execv (NO system())
     write_json_frame(fd, CMD_AUTO_INPUT, "{\"ok\":true}");
@@ -237,12 +272,29 @@ void handle_auto_input(int fd, const std::string &req_json) {
             if (delay_ms > 0) {
                 ::usleep(static_cast<useconds_t>(delay_ms * 1000));
             }
-            std::string code_copy = code;
-            char arg0[] = "input";
-            char arg1[] = "text";
-            char *argv[] = {arg0, arg1, code_copy.data(), nullptr};
-            ::execv("/system/bin/input", argv);
-            ::_exit(127);
+            char arg_input[] = "input";
+            char arg_text[] = "text";
+            if (interval_ms <= 0) {
+                std::string code_copy = code;
+                char *argv[] = {arg_input, arg_text, code_copy.data(), nullptr};
+                exec_and_wait("/system/bin/input", argv);
+            } else {
+                for (size_t i = 0; i < code.size(); ++i) {
+                    char ch_buf[2] = {code[i], '\0'};
+                    char *argv[] = {arg_input, arg_text, ch_buf, nullptr};
+                    exec_and_wait("/system/bin/input", argv);
+                    if (i + 1 < code.size()) {
+                        ::usleep(static_cast<useconds_t>(interval_ms * 1000));
+                    }
+                }
+            }
+            if (auto_enter) {
+                char arg_keyevent[] = "keyevent";
+                char arg_enter[] = "66"; // KEYCODE_ENTER
+                char *argv[] = {arg_input, arg_keyevent, arg_enter, nullptr};
+                exec_and_wait("/system/bin/input", argv);
+            }
+            ::_exit(0);
         }
         ::_exit(0);
     } else if (pid > 0) {

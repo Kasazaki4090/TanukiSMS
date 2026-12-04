@@ -40,14 +40,7 @@ class AppRepository(
     private val ipcClient: IpcBridgeClient,
 ) {
     private val dao: SmsEventDao = database.smsEventDao()
-    private val prefs: SharedPreferences =
-        context.getSharedPreferences("tanuki_prefs", Context.MODE_PRIVATE)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-
-    private val _mockMode = MutableStateFlow(
-        prefs.getBoolean(KEY_MOCK_MODE, !ipcClient.isSystemBuiltIn()),
-    )
-    val mockMode: StateFlow<Boolean> = _mockMode.asStateFlow()
 
     private val _rules = MutableStateFlow(RulesSnapshot())
     val rules: StateFlow<RulesSnapshot> = _rules.asStateFlow()
@@ -78,7 +71,7 @@ class AppRepository(
     fun observeTotalSpamCount(): Flow<Int> = dao.observeTotalSpamCount()
 
     suspend fun refreshAll() {
-        val (status, pending) = ipcClient.readStatusAndConsumeEvents(_mockMode.value)
+        val (status, pending) = ipcClient.readStatusAndConsumeEvents()
         _moduleStatus.value = status
         if (pending.isNotEmpty()) {
             dao.insertAll(pending.map { SmsEventEntity.fromDto(it, isMock = false) })
@@ -101,13 +94,6 @@ class AppRepository(
                 }
             }
         }
-    }
-
-    suspend fun setMockMode(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_MOCK_MODE, enabled).apply()
-        _mockMode.value = enabled
-        _moduleStatus.value = ipcClient.readModuleStatus(enabled)
-        _messages.tryEmit(if (enabled) "已开启 Mock IPC 沙盒模式" else "已切换至真实 Root IPC 模式")
     }
 
     suspend fun updateRules(transform: (RulesSnapshot) -> RulesSnapshot) {
@@ -135,18 +121,6 @@ class AppRepository(
         )
     }
 
-    suspend fun simulateIncomingSms(sender: String, body: String, isContact: Boolean): SmsDecision {
-        return evaluateAndRecordSms(
-            sender = sender,
-            body = body,
-            subId = 1,
-            phoneId = 0,
-            timestamp = System.currentTimeMillis(),
-            isContact = isContact,
-            isMock = true,
-        )
-    }
-
     suspend fun handleSystemBuiltInSms(
         sender: String,
         body: String,
@@ -154,26 +128,6 @@ class AppRepository(
         phoneId: Int,
         timestamp: Long,
         isContact: Boolean,
-    ): SmsDecision {
-        return evaluateAndRecordSms(
-            sender = sender,
-            body = body,
-            subId = subId,
-            phoneId = phoneId,
-            timestamp = timestamp,
-            isContact = isContact,
-            isMock = false,
-        )
-    }
-
-    private suspend fun evaluateAndRecordSms(
-        sender: String,
-        body: String,
-        subId: Int,
-        phoneId: Int,
-        timestamp: Long,
-        isContact: Boolean,
-        isMock: Boolean,
     ): SmsDecision {
         val decision = SmsDecisionEngine(_rules.value).evaluate(
             SmsInput(
@@ -184,8 +138,7 @@ class AppRepository(
                 isContact = isContact,
             ),
         )
-        val prefix = if (isMock) "mock" else "aosp"
-        val eventId = "$prefix-$timestamp-${UUID.randomUUID().toString().take(6)}"
+        val eventId = "aosp-$timestamp-${UUID.randomUUID().toString().take(6)}"
         val dto: SmsEventDto? = when (decision) {
             is SmsDecision.OtpAllow -> SmsEventDto(
                 eventId = eventId,
@@ -230,17 +183,7 @@ class AppRepository(
         }
 
         if (dto != null) {
-            dao.insertAll(listOf(SmsEventEntity.fromDto(dto, isMock = isMock)))
-            if (isMock && decision is SmsDecision.OtpAllow) {
-                OtpActionExecutor.execute(
-                    context = context,
-                    code = decision.otp.code,
-                    company = decision.otp.company,
-                    sender = sender.trim(),
-                    actions = decision.actions,
-                    alreadyAutoInput = false,
-                )
-            }
+            dao.insertAll(listOf(SmsEventEntity.fromDto(dto, isMock = false)))
         }
         return decision
     }
@@ -381,9 +324,5 @@ class AppRepository(
         cal.set(Calendar.SECOND, 0)
         cal.set(Calendar.MILLISECOND, 0)
         return cal.timeInMillis
-    }
-
-    companion object {
-        private const val KEY_MOCK_MODE = "mock_ipc_mode"
     }
 }

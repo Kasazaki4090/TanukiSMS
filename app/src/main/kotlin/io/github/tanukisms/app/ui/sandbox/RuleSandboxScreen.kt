@@ -15,9 +15,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -45,8 +43,6 @@ import io.github.tanukisms.rules.model.SmsDecision
 fun RuleSandboxScreen(
     onBack: () -> Unit,
     onEvaluate: (sender: String, body: String, isContact: Boolean) -> SmsDecision,
-    onSimulateInsert: (sender: String, body: String, isContact: Boolean, onDone: (SmsDecision) -> Unit) -> Unit,
-    onShowMessage: (String) -> Unit,
 ) {
     var sender by remember { mutableStateOf("106900001234") }
     var body by remember { mutableStateOf("【Tanuki平台】您的验证码是 839201，5分钟内有效。") }
@@ -214,33 +210,11 @@ fun RuleSandboxScreen(
 
             Spacer(modifier = Modifier.height(4.dp))
 
-            Row(
+            OutlinedButton(
+                onClick = onBack,
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                OutlinedButton(
-                    onClick = onBack,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Text("返回")
-                }
-                Button(
-                    onClick = {
-                        onSimulateInsert(sender, body, isContact) { result ->
-                            val msg = when (result) {
-                                is SmsDecision.OtpAllow -> "已写入验证码记录 (${result.otp.code})"
-                                is SmsDecision.Block, is SmsDecision.OtpBlock -> "已写入垃圾短信回收箱"
-                                else -> "该短信被直接放行，无需入库"
-                            }
-                            onShowMessage(msg)
-                        }
-                    },
-                    modifier = Modifier.weight(1.5f),
-                ) {
-                    Icon(Icons.Default.PlayArrow, contentDescription = null)
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("模拟入库测试")
-                }
+                Text("返回")
             }
         }
     }

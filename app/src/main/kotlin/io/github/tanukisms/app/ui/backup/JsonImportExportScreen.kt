@@ -19,10 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.FileDownload
-import androidx.compose.material.icons.filled.FileUpload
-import androidx.compose.material.icons.filled.Restore
+import io.github.tanukisms.app.ui.common.TanukiIcons
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ElevatedCard
@@ -151,7 +148,7 @@ fun JsonImportExportScreen(
                             },
                             modifier = Modifier.weight(1f),
                         ) {
-                            Icon(Icons.Default.ContentCopy, contentDescription = null)
+                            Icon(TanukiIcons.ContentCopy, contentDescription = null)
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("复制 JSON")
                         }
@@ -159,7 +156,7 @@ fun JsonImportExportScreen(
                             onClick = { exportLauncher.launch("tanukisms_rules.json") },
                             modifier = Modifier.weight(1f),
                         ) {
-                            Icon(Icons.Default.FileDownload, contentDescription = null)
+                            Icon(TanukiIcons.FileDownload, contentDescription = null)
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("导出文件")
                         }
@@ -229,7 +226,7 @@ fun JsonImportExportScreen(
                             onClick = { importFileLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
                             modifier = Modifier.weight(1f),
                         ) {
-                            Icon(Icons.Default.FileUpload, contentDescription = null)
+                            Icon(TanukiIcons.FileUpload, contentDescription = null)
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("选择文件")
                         }
@@ -263,7 +260,7 @@ fun JsonImportExportScreen(
                 onClick = { confirmReset = true },
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Icon(Icons.Default.Restore, contentDescription = null)
+                Icon(TanukiIcons.Restore, contentDescription = null)
                 Spacer(modifier = Modifier.width(6.dp))
                 Text("恢复默认预设规则")
             }

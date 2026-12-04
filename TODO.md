@@ -37,7 +37,7 @@
 - [x] P1 适配 Samsung One UI（`SemInboundSmsHandler` 动态探测 + `SmsEventDeduplicator` 3 秒去重）
 - [x] P1 编写 Magisk / KernelSU / APatch 模块打包脚本（`module.prop` / `customize.sh` / `build_module.ps1` → `TanukiSMS-Zygisk.zip`）
 - [x] P1 [环境] 在 Android SDK 中安装 NDK (`30.0.16248370`) + CMake (`4.1.2`)，编译产出 `zygisk/arm64-v8a.so` 并打入最终 zip
-- [ ] P2 实现验证码短信自动标记已读与可选延迟删除（参考 XposedSmsCode）
+- [x] P2 实现验证码短信自动标记已读与可选延迟删除（参考 XposedSmsCode）
 - [ ] P3 验证多卡（Dual SIM / eSIM）短信拦截与来源卡槽标识
 
 ## 4. Partition 3 · 管理端 APK（`app\`）

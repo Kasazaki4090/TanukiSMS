@@ -23,7 +23,7 @@ data class ModuleStatus(
     val model: String = android.os.Build.MODEL,
     val lastHeartbeatMs: Long = 0L,
     val rootAvailable: Boolean = false,
-    val mockMode: Boolean = false,
+    val systemBuiltIn: Boolean = false,
 )
 
 class IpcBridgeClient(private val context: Context) {
@@ -53,29 +53,16 @@ class IpcBridgeClient(private val context: Context) {
      * Reads module status AND drains pending events in a single `su -c` invocation
      * to avoid spamming Magisk superuser toast notifications.
      */
-    suspend fun readStatusAndConsumeEvents(
-        mockMode: Boolean,
-    ): Pair<ModuleStatus, List<SmsEventDto>> = withContext(Dispatchers.IO) {
-        if (mockMode) {
-            return@withContext ModuleStatus(
-                active = true,
-                hookOk = true,
-                moduleVersion = "0.1.0-mock",
-                hookDetail = "Mock IPC 沙盒模式（InboundSmsHandler 已模拟挂载）",
-                lastHeartbeatMs = System.currentTimeMillis(),
-                rootAvailable = false,
-                mockMode = true,
-            ) to emptyList()
-        }
+    suspend fun readStatusAndConsumeEvents(): Pair<ModuleStatus, List<SmsEventDto>> = withContext(Dispatchers.IO) {
         if (isSystemBuiltIn()) {
             return@withContext ModuleStatus(
                 active = true,
                 hookOk = true,
-                moduleVersion = "AOSP 系统内置版",
+                moduleVersion = "0.1.1 (AOSP 内置)",
                 hookDetail = "已作为 system_ext/priv-app 原生运行（免 Root）",
                 lastHeartbeatMs = System.currentTimeMillis(),
                 rootAvailable = false,
-                mockMode = false,
+                systemBuiltIn = true,
             ) to emptyList()
         }
 
@@ -99,9 +86,9 @@ class IpcBridgeClient(private val context: Context) {
                 active = false,
                 hookOk = false,
                 moduleVersion = "未授予 Root",
-                hookDetail = "请授予 Root 权限或开启 Mock IPC 模式体验完整功能",
+                hookDetail = "请授予 Root 权限或将 TanukiSMS 内置为 AOSP priv-app",
                 rootAvailable = false,
-                mockMode = false,
+                systemBuiltIn = false,
             ) to emptyList()
         }
         cachedRootAvailable = true
@@ -132,14 +119,14 @@ class IpcBridgeClient(private val context: Context) {
                 moduleVersion = verLine.ifBlank { "已获 Root，模块未运行" },
                 hookDetail = "未找到 ${IpcConstants.STATUS_FILE_PATH}，请刷入 TanukiSMS-Zygisk.zip 并重启",
                 rootAvailable = true,
-                mockMode = false,
+                systemBuiltIn = false,
             ) to events
         }
 
         val status = runCatching {
             val parsed = IpcConstants.json.decodeFromString<ModuleStatus>(rawStatus)
             val resolvedVersion = if (parsed.moduleVersion == "未检测到模块" || parsed.moduleVersion.isBlank()) {
-                verLine.ifBlank { "0.1.0 (Zygisk)" }
+                verLine.ifBlank { "0.1.1 (Zygisk)" }
             } else {
                 parsed.moduleVersion
             }
@@ -155,7 +142,7 @@ class IpcBridgeClient(private val context: Context) {
                 moduleVersion = resolvedVersion,
                 lastHeartbeatMs = resolvedHeartbeat,
                 rootAvailable = true,
-                mockMode = false,
+                systemBuiltIn = false,
             )
         }.getOrElse {
             ModuleStatus(
@@ -164,7 +151,7 @@ class IpcBridgeClient(private val context: Context) {
                 moduleVersion = "状态解析失败",
                 hookDetail = it.message ?: "invalid status.json",
                 rootAvailable = true,
-                mockMode = false,
+                systemBuiltIn = false,
             )
         }
         status to events
@@ -175,8 +162,7 @@ class IpcBridgeClient(private val context: Context) {
         return after.substringBefore(endMarker, "")
     }
 
-    suspend fun readModuleStatus(mockMode: Boolean): ModuleStatus =
-        readStatusAndConsumeEvents(mockMode).first
+    suspend fun readModuleStatus(): ModuleStatus = readStatusAndConsumeEvents().first
 
     suspend fun loadInitialRules(): RulesSnapshot = withContext(Dispatchers.IO) {
         // 1. Try Root /data/adb/tanukisms/rules.json if available

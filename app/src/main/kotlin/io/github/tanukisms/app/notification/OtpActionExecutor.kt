@@ -33,14 +33,15 @@ object OtpActionExecutor {
             }
         }
 
-        // XposedSmsCode-style Toast feedback
-        mainHandler.post {
-            val suffix = if (actions.copyToClipboard) "（已复制）" else ""
-            Toast.makeText(
-                context.applicationContext,
-                "$label 验证码: $code$suffix",
-                Toast.LENGTH_LONG,
-            ).show()
+        if (actions.showToast) {
+            mainHandler.post {
+                val suffix = if (actions.copyToClipboard) "（已复制）" else ""
+                Toast.makeText(
+                    context.applicationContext,
+                    "$label 验证码: $code$suffix",
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
         }
 
         if (actions.showNotification) {
@@ -55,8 +56,8 @@ object OtpActionExecutor {
 
         if (actions.autoInput && !alreadyAutoInput) {
             mainHandler.postDelayed(
-                { AutoInputAccessibilityService.instance?.tryInputCode(code) },
-                actions.autoInputDelayMs.coerceIn(50L, 2000L),
+                { AutoInputAccessibilityService.instance?.tryInputCode(code, actions.autoEnter) },
+                actions.autoInputDelayMs.coerceIn(50L, 5000L),
             )
         }
     }

@@ -1,6 +1,7 @@
 package io.github.tanukisms.agent
 
 import android.content.BroadcastReceiver
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -139,6 +140,73 @@ object InboundSmsReflector {
         } catch (_: Throwable) {
             false
         }
+    }
+
+    /**
+     * Schedules delayed mark-as-read or deletion of an allowed OTP SMS in content://sms/inbox
+     * after the default SMS app finishes persisting it.
+     */
+    fun schedulePostOtpInboxAction(
+        context: Context?,
+        sender: String,
+        body: String,
+        markAsRead: Boolean,
+        deleteSms: Boolean,
+    ) {
+        if (context == null || (!markAsRead && !deleteSms)) return
+        val appCtx = try {
+            context.applicationContext ?: context
+        } catch (_: Throwable) {
+            context
+        }
+        val worker = Thread(
+            {
+                try {
+                    Thread.sleep(3000L)
+                    val token = Binder.clearCallingIdentity()
+                    try {
+                        val inboxUri = Uri.parse("content://sms/inbox")
+                        val resolver = appCtx.contentResolver
+                        val minDate = System.currentTimeMillis() - 60_000L
+                        val targetId = resolver.query(
+                            inboxUri,
+                            arrayOf("_id", "address", "body"),
+                            "date >= ?",
+                            arrayOf(minDate.toString()),
+                            "date DESC",
+                        )?.use { cursor ->
+                            var matchedId: String? = null
+                            while (cursor.moveToNext()) {
+                                val rowBody = cursor.getString(2) ?: ""
+                                val rowAddr = cursor.getString(1) ?: ""
+                                if (rowBody == body && (sender.isBlank() || rowAddr.contains(sender) || sender.contains(rowAddr))) {
+                                    matchedId = cursor.getString(0)
+                                    break
+                                }
+                            }
+                            matchedId
+                        } ?: return@Thread
+
+                        if (deleteSms) {
+                            resolver.delete(inboxUri, "_id = ?", arrayOf(targetId))
+                        } else if (markAsRead) {
+                            val values = ContentValues().apply {
+                                put("read", 1)
+                                put("seen", 1)
+                            }
+                            resolver.update(inboxUri, values, "_id = ?", arrayOf(targetId))
+                        }
+                    } finally {
+                        Binder.restoreCallingIdentity(token)
+                    }
+                } catch (_: Throwable) {
+                    // Fail-Open: never crash com.android.phone
+                }
+            },
+            "TanukiOtpInboxAction",
+        )
+        worker.isDaemon = true
+        worker.start()
     }
 
     private fun findFieldRecursive(clazz: Class<*>, name: String): java.lang.reflect.Field? {
