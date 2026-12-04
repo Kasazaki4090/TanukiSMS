@@ -1,0 +1,2 @@
+allow radio zygote unix_stream_socket { read write getattr getopt setopt shutdown connectto }
+allow radio zygote fd use

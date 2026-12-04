@@ -27,4 +27,6 @@ if [ ! -f /data/adb/tanukisms/rules.json ] && [ -f "$MODPATH/default_rules_prese
 fi
 
 set_perm_recursive "$MODPATH" 0 0 0755 0644
+[ -f "$MODPATH/post-fs-data.sh" ] && chmod 0755 "$MODPATH/post-fs-data.sh"
+[ -f "$MODPATH/uninstall.sh" ] && chmod 0755 "$MODPATH/uninstall.sh"
 ui_print "- Installation complete. Reboot to activate TanukiSMS in com.android.phone."

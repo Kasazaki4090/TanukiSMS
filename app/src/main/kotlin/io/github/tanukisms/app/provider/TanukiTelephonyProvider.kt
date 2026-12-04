@@ -1,20 +1,14 @@
 package io.github.tanukisms.app.provider
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.ContentProvider
 import android.content.ContentValues
-import android.content.Context
 import android.database.Cursor
 import android.net.Uri
 import android.os.Binder
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.os.Process
 import io.github.tanukisms.app.TanukiSmsApplication
-import io.github.tanukisms.app.notification.TanukiNotificationHelper
-import io.github.tanukisms.app.service.AutoInputAccessibilityService
+import io.github.tanukisms.app.notification.OtpActionExecutor
 import io.github.tanukisms.rules.model.SmsDecision
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
@@ -24,8 +18,6 @@ import kotlinx.coroutines.withTimeoutOrNull
  * `InboundSmsHandler.dispatchIntent` when TanukiSMS is built into `system_ext/priv-app`.
  */
 class TanukiTelephonyProvider : ContentProvider() {
-
-    private val mainHandler = Handler(Looper.getMainLooper())
 
     override fun onCreate(): Boolean = true
 
@@ -64,7 +56,14 @@ class TanukiTelephonyProvider : ContentProvider() {
         } ?: return Bundle().apply { putBoolean("shouldBlock", false) }
 
         if (decision is SmsDecision.OtpAllow) {
-            executeOtpActions(app, sender, decision)
+            OtpActionExecutor.execute(
+                context = app,
+                code = decision.otp.code,
+                company = decision.otp.company,
+                sender = sender,
+                actions = decision.actions,
+                alreadyAutoInput = false,
+            )
         }
 
         return Bundle().apply {
@@ -72,37 +71,6 @@ class TanukiTelephonyProvider : ContentProvider() {
             if (decision is SmsDecision.OtpAllow) {
                 putString("otpCode", decision.otp.code)
             }
-        }
-    }
-
-    private fun executeOtpActions(
-        context: Context,
-        sender: String,
-        decision: SmsDecision.OtpAllow,
-    ) {
-        val actions = decision.actions
-        val code = decision.otp.code
-
-        if (actions.copyToClipboard) {
-            mainHandler.post {
-                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                cm.setPrimaryClip(ClipData.newPlainText("OTP Code", code))
-            }
-        }
-        if (actions.showNotification) {
-            TanukiNotificationHelper.showOtpNotification(
-                context = context,
-                code = code,
-                company = decision.otp.company,
-                sender = sender,
-                autoCancelSec = actions.autoCancelNotificationSec,
-            )
-        }
-        if (actions.autoInput) {
-            mainHandler.postDelayed(
-                { AutoInputAccessibilityService.instance?.tryInputCode(code) },
-                actions.autoInputDelayMs.coerceIn(50L, 2000L),
-            )
         }
     }
 

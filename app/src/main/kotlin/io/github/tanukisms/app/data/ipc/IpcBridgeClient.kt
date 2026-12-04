@@ -31,17 +31,31 @@ class IpcBridgeClient(private val context: Context) {
     private val localRulesFile: File
         get() = File(context.filesDir, "rules.json")
 
+    @Volatile
+    private var cachedRootAvailable: Boolean? = null
+
     fun isSystemBuiltIn(): Boolean {
         val flags = context.applicationInfo.flags
         return (flags and ApplicationInfo.FLAG_SYSTEM) != 0 ||
             (flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
     }
 
-    suspend fun checkRootAvailable(): Boolean = withContext(Dispatchers.IO) {
-        runSuCommand("id").getOrNull()?.contains("uid=0") == true
+    suspend fun checkRootAvailable(forceRefresh: Boolean = false): Boolean = withContext(Dispatchers.IO) {
+        if (!forceRefresh) {
+            cachedRootAvailable?.let { return@withContext it }
+        }
+        val ok = runSuCommand("id").getOrNull()?.contains("uid=0") == true
+        cachedRootAvailable = ok
+        ok
     }
 
-    suspend fun readModuleStatus(mockMode: Boolean): ModuleStatus = withContext(Dispatchers.IO) {
+    /**
+     * Reads module status AND drains pending events in a single `su -c` invocation
+     * to avoid spamming Magisk superuser toast notifications.
+     */
+    suspend fun readStatusAndConsumeEvents(
+        mockMode: Boolean,
+    ): Pair<ModuleStatus, List<SmsEventDto>> = withContext(Dispatchers.IO) {
         if (mockMode) {
             return@withContext ModuleStatus(
                 active = true,
@@ -51,7 +65,7 @@ class IpcBridgeClient(private val context: Context) {
                 lastHeartbeatMs = System.currentTimeMillis(),
                 rootAvailable = false,
                 mockMode = true,
-            )
+            ) to emptyList()
         }
         if (isSystemBuiltIn()) {
             return@withContext ModuleStatus(
@@ -62,10 +76,25 @@ class IpcBridgeClient(private val context: Context) {
                 lastHeartbeatMs = System.currentTimeMillis(),
                 rootAvailable = false,
                 mockMode = false,
-            )
+            ) to emptyList()
         }
-        val rootOk = checkRootAvailable()
-        if (!rootOk) {
+
+        val script = """
+            echo "__TNK_UID__"; id
+            echo "__TNK_VER__"; grep '^version=' /data/adb/modules/tanukisms/module.prop 2>/dev/null | head -n1
+            echo "__TNK_MTIME__"; stat -c %Y ${IpcConstants.STATUS_FILE_PATH} 2>/dev/null
+            echo "__TNK_STATUS__"; cat ${IpcConstants.STATUS_FILE_PATH} 2>/dev/null
+            for f in ${IpcConstants.EVENTS_DIR_PATH}/pending_*.json; do
+              [ -f "${'$'}f" ] || continue
+              echo "__TNK_EVT__"
+              cat "${'$'}f"
+              rm -f "${'$'}f"
+            done
+        """.trimIndent()
+
+        val raw = runSuCommand(script).getOrNull()
+        if (raw == null || !raw.contains("uid=0")) {
+            cachedRootAvailable = false
             return@withContext ModuleStatus(
                 active = false,
                 hookOk = false,
@@ -73,24 +102,61 @@ class IpcBridgeClient(private val context: Context) {
                 hookDetail = "请授予 Root 权限或开启 Mock IPC 模式体验完整功能",
                 rootAvailable = false,
                 mockMode = false,
-            )
+            ) to emptyList()
+        }
+        cachedRootAvailable = true
+
+        val verLine = extractSection(raw, "__TNK_VER__", "__TNK_MTIME__")
+            .removePrefix("version=").trim()
+        val mtimeSec = extractSection(raw, "__TNK_MTIME__", "__TNK_STATUS__")
+            .trim().toLongOrNull() ?: 0L
+        val statusAndEvents = raw.substringAfter("__TNK_STATUS__", "")
+        val rawStatus = statusAndEvents.substringBefore("__TNK_EVT__").trim()
+
+        val events = mutableListOf<SmsEventDto>()
+        if (statusAndEvents.contains("__TNK_EVT__")) {
+            val evtParts = statusAndEvents.split("__TNK_EVT__").drop(1)
+            for (part in evtParts) {
+                val jsonText = part.trim()
+                if (jsonText.isNotBlank()) {
+                    runCatching { IpcConstants.json.decodeFromString<SmsEventDto>(jsonText) }
+                        .getOrNull()?.let { events += it }
+                }
+            }
         }
 
-        val rawStatus = runSuCommand("cat ${IpcConstants.STATUS_FILE_PATH}").getOrNull()?.trim()
-        if (rawStatus.isNullOrBlank()) {
+        if (rawStatus.isBlank()) {
             return@withContext ModuleStatus(
                 active = false,
                 hookOk = false,
-                moduleVersion = "已获 Root，模块未运行",
+                moduleVersion = verLine.ifBlank { "已获 Root，模块未运行" },
                 hookDetail = "未找到 ${IpcConstants.STATUS_FILE_PATH}，请刷入 TanukiSMS-Zygisk.zip 并重启",
                 rootAvailable = true,
                 mockMode = false,
-            )
+            ) to events
         }
 
-        runCatching {
+        val status = runCatching {
             val parsed = IpcConstants.json.decodeFromString<ModuleStatus>(rawStatus)
-            parsed.copy(active = parsed.hookOk, rootAvailable = true, mockMode = false)
+            val resolvedVersion = if (parsed.moduleVersion == "未检测到模块" || parsed.moduleVersion.isBlank()) {
+                verLine.ifBlank { "0.1.0 (Zygisk)" }
+            } else {
+                parsed.moduleVersion
+            }
+            val resolvedHeartbeat = if (parsed.lastHeartbeatMs > 0L) {
+                parsed.lastHeartbeatMs
+            } else if (mtimeSec > 0L) {
+                mtimeSec * 1000L
+            } else {
+                System.currentTimeMillis()
+            }
+            parsed.copy(
+                active = parsed.hookOk,
+                moduleVersion = resolvedVersion,
+                lastHeartbeatMs = resolvedHeartbeat,
+                rootAvailable = true,
+                mockMode = false,
+            )
         }.getOrElse {
             ModuleStatus(
                 active = false,
@@ -101,7 +167,16 @@ class IpcBridgeClient(private val context: Context) {
                 mockMode = false,
             )
         }
+        status to events
     }
+
+    private fun extractSection(raw: String, startMarker: String, endMarker: String): String {
+        val after = raw.substringAfter(startMarker, "")
+        return after.substringBefore(endMarker, "")
+    }
+
+    suspend fun readModuleStatus(mockMode: Boolean): ModuleStatus =
+        readStatusAndConsumeEvents(mockMode).first
 
     suspend fun loadInitialRules(): RulesSnapshot = withContext(Dispatchers.IO) {
         // 1. Try Root /data/adb/tanukisms/rules.json if available

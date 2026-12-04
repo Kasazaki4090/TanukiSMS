@@ -7,6 +7,7 @@ import io.github.tanukisms.app.data.db.SmsEventEntity
 import io.github.tanukisms.app.data.db.TanukiDatabase
 import io.github.tanukisms.app.data.ipc.IpcBridgeClient
 import io.github.tanukisms.app.data.ipc.ModuleStatus
+import io.github.tanukisms.app.notification.OtpActionExecutor
 import io.github.tanukisms.ipc.SmsEventDto
 import io.github.tanukisms.ipc.SmsEventType
 import io.github.tanukisms.rules.codec.RuleCodec
@@ -77,11 +78,28 @@ class AppRepository(
     fun observeTotalSpamCount(): Flow<Int> = dao.observeTotalSpamCount()
 
     suspend fun refreshAll() {
-        val status = ipcClient.readModuleStatus(_mockMode.value)
+        val (status, pending) = ipcClient.readStatusAndConsumeEvents(_mockMode.value)
         _moduleStatus.value = status
-        val pending = ipcClient.consumePendingEvents()
         if (pending.isNotEmpty()) {
             dao.insertAll(pending.map { SmsEventEntity.fromDto(it, isMock = false) })
+            val otpActions = _rules.value.settings.otpActions
+            val now = System.currentTimeMillis()
+            for (dto in pending) {
+                val code = dto.otpCode
+                if (dto.eventType == SmsEventType.OTP_EXTRACTED &&
+                    !code.isNullOrBlank() &&
+                    (now - dto.timestamp) <= 120_000L
+                ) {
+                    OtpActionExecutor.execute(
+                        context = context,
+                        code = code,
+                        company = dto.otpCompany,
+                        sender = dto.sender,
+                        actions = otpActions,
+                        alreadyAutoInput = dto.autoInputTriggered,
+                    )
+                }
+            }
         }
     }
 
@@ -213,6 +231,16 @@ class AppRepository(
 
         if (dto != null) {
             dao.insertAll(listOf(SmsEventEntity.fromDto(dto, isMock = isMock)))
+            if (isMock && decision is SmsDecision.OtpAllow) {
+                OtpActionExecutor.execute(
+                    context = context,
+                    code = decision.otp.code,
+                    company = decision.otp.company,
+                    sender = sender.trim(),
+                    actions = decision.actions,
+                    alreadyAutoInput = false,
+                )
+            }
         }
         return decision
     }

@@ -2,9 +2,13 @@
 #include "zygisk.hpp"
 
 #include <android/log.h>
+#include <cstdint>
 #include <cstring>
 #include <dlfcn.h>
+#include <memory>
+#include <mutex>
 #include <string>
+#include <sys/mman.h>
 #include <unistd.h>
 #include <vector>
 
@@ -13,6 +17,9 @@
 #endif
 #if defined(TANUKI_HAS_DOBBY)
 #include <dobby.h>
+#endif
+#if defined(TANUKI_HAS_XDL)
+#include "xdl_prefix.h"
 #endif
 
 #define LOG_TAG "TanukiSMS-Zygisk"
@@ -24,8 +31,59 @@ namespace {
 
 using namespace tanuki::ipc;
 
-zygisk::Api *g_api = nullptr;
+// Persistent companion socket opened in preAppSpecialize and exempted via api->exemptFd().
+// Zygisk API (including connectCompanion) is only valid during pre[XXX]Specialize and
+// Zygisk unloads itself after post[XXX]Specialize.
+std::mutex g_companion_mutex;
+int g_companion_fd = -1;
 bool g_lsplant_ready = false;
+
+bool companion_exchange_bytes(
+    uint16_t cmd,
+    const void *req_data,
+    uint32_t req_len,
+    std::vector<uint8_t> &resp_out,
+    uint32_t max_resp_bytes = MAX_PAYLOAD_BYTES) {
+    std::lock_guard<std::mutex> lock(g_companion_mutex);
+    if (g_companion_fd < 0) {
+        LOGE("companion_exchange_bytes: companion fd is closed (cmd=%u)", cmd);
+        return false;
+    }
+    bool ok = write_frame(g_companion_fd, cmd, req_data, req_len);
+    uint16_t resp_cmd = 0;
+    if (ok) {
+        ok = read_frame(g_companion_fd, resp_cmd, resp_out, max_resp_bytes);
+    }
+    if (!ok) {
+        LOGE("companion_exchange_bytes: I/O failed (cmd=%u, errno=%d); closing fd", cmd, errno);
+        ::close(g_companion_fd);
+        g_companion_fd = -1;
+        return false;
+    }
+    return true;
+}
+
+void report_native_status(bool hook_ok, const std::string &detail) {
+    std::string escaped;
+    escaped.reserve(detail.size());
+    for (char c : detail) {
+        if (c == '"' || c == '\\' || c == '\n' || c == '\r') {
+            escaped.push_back(' ');
+        } else {
+            escaped.push_back(c);
+        }
+    }
+    std::string json = std::string("{\"sdkInt\":0,\"manufacturer\":\"Android\",\"model\":\"Native\",\"hookOk\":") +
+                       (hook_ok ? "true" : "false") + ",\"hookDetail\":\"" + escaped + "\"}";
+    std::vector<uint8_t> resp;
+    companion_exchange_bytes(CMD_PING_STATUS, json.data(), static_cast<uint32_t>(json.size()), resp);
+}
+
+bool fetch_agent_dex(std::vector<uint8_t> &dex_out) {
+    constexpr uint32_t MAX_DEX_BYTES = 8u * 1024u * 1024u;
+    bool ok = companion_exchange_bytes(CMD_GET_AGENT_DEX, nullptr, 0, dex_out, MAX_DEX_BYTES);
+    return ok && !dex_out.empty();
+}
 
 jobject native_hook_method(JNIEnv *env, jclass, jobject target_method, jobject hooker_obj, jobject callback_method) {
 #if defined(TANUKI_HAS_LSPLANT)
@@ -49,13 +107,6 @@ jboolean native_deoptimize(JNIEnv *env, jclass, jobject target_method) {
 }
 
 jstring native_companion_exchange(JNIEnv *env, jclass, jint cmd, jstring payload_jstr) {
-    if (!g_api) return nullptr;
-    int fd = g_api->connectCompanion();
-    if (fd < 0) {
-        LOGE("connectCompanion failed");
-        return nullptr;
-    }
-
     std::string req;
     if (payload_jstr != nullptr) {
         const char *utf = env->GetStringUTFChars(payload_jstr, nullptr);
@@ -65,57 +116,152 @@ jstring native_companion_exchange(JNIEnv *env, jclass, jint cmd, jstring payload
         }
     }
 
-    bool ok = write_json_frame(fd, static_cast<uint16_t>(cmd), req);
-    uint16_t resp_cmd = 0;
     std::vector<uint8_t> resp_bytes;
-    if (ok) {
-        ok = read_frame(fd, resp_cmd, resp_bytes);
+    if (!companion_exchange_bytes(
+            static_cast<uint16_t>(cmd), req.data(), static_cast<uint32_t>(req.size()), resp_bytes)) {
+        return nullptr;
     }
-    ::close(fd);
-
-    if (!ok) return nullptr;
     std::string resp_str(resp_bytes.begin(), resp_bytes.end());
     return env->NewStringUTF(resp_str.c_str());
 }
 
-bool init_lsplant(JNIEnv *env) {
+void make_page_rwx(void *target) {
+    static const uintptr_t page_size = static_cast<uintptr_t>(::sysconf(_SC_PAGESIZE));
+    uintptr_t addr = reinterpret_cast<uintptr_t>(target);
+    uintptr_t aligned = addr & ~(page_size - 1);
+    ::mprotect(reinterpret_cast<void *>(aligned), page_size * 2, PROT_READ | PROT_WRITE | PROT_EXEC);
+}
+
+bool init_lsplant(JNIEnv *env, std::string &err_out) {
 #if defined(TANUKI_HAS_LSPLANT) && defined(TANUKI_HAS_DOBBY)
-    void *art_handle = ::dlopen("libart.so", RTLD_NOW);
+#if !defined(__i386__)
+    dobby_enable_near_branch_trampoline();
+#endif
+
+    int sym_ok = 0;
+    int sym_miss = 0;
+    int hook_ok = 0;
+    int hook_fail = 0;
+    std::string last_miss;
+
+#if defined(TANUKI_HAS_XDL)
+    std::unique_ptr<void, decltype(&xdl_close)> art(xdl_open("libart.so", XDL_DEFAULT), &xdl_close);
+    if (!art) {
+        LOGE("xdl_open(libart.so) failed");
+        err_out = "xdl_open_libart_failed";
+        return false;
+    }
     lsplant::InitInfo init_info{
-        .inline_hooker = [](void *target, void *hooker) -> void * {
+        .inline_hooker = [&](void *target, void *hooker) -> void * {
+            make_page_rwx(target);
             dobby_dummy_func_t backup = nullptr;
-            return DobbyHook(target, reinterpret_cast<dobby_dummy_func_t>(hooker), &backup) == 0
-                       ? reinterpret_cast<void *>(backup)
-                       : nullptr;
+            if (DobbyHook(target, reinterpret_cast<dobby_dummy_func_t>(hooker), &backup) == 0) {
+                ++hook_ok;
+                return reinterpret_cast<void *>(backup);
+            }
+            ++hook_fail;
+            return nullptr;
         },
         .inline_unhooker = [](void *target) -> bool {
             return DobbyDestroy(target) == 0;
         },
-        .art_symbol_resolver = [art_handle](std::string_view symbol) -> void * {
-            return art_handle ? ::dlsym(art_handle, std::string(symbol).c_str()) : nullptr;
+        .art_symbol_resolver = [&](std::string_view symbol) -> void * {
+            std::string sym(symbol);
+            void *addr = xdl_sym(art.get(), sym.c_str(), nullptr);
+            if (!addr) {
+                addr = xdl_dsym(art.get(), sym.c_str(), nullptr);
+            }
+            if (addr) {
+                ++sym_ok;
+            } else {
+                ++sym_miss;
+                last_miss = sym;
+            }
+            return addr;
+        },
+        .art_symbol_prefix_resolver = [&](std::string_view symbol) -> void * {
+            std::string sym(symbol);
+            void *addr = xdl_sym(art.get(), sym.c_str(), nullptr);
+            if (!addr) {
+                addr = xdl_dsym_prefix(art.get(), sym.c_str(), nullptr);
+            }
+            if (addr) {
+                ++sym_ok;
+            } else {
+                ++sym_miss;
+                last_miss = sym;
+            }
+            return addr;
+        },
+    };
+#else
+    lsplant::InitInfo init_info{
+        .inline_hooker = [&](void *target, void *hooker) -> void * {
+            make_page_rwx(target);
+            dobby_dummy_func_t backup = nullptr;
+            if (DobbyHook(target, reinterpret_cast<dobby_dummy_func_t>(hooker), &backup) == 0) {
+                ++hook_ok;
+                return reinterpret_cast<void *>(backup);
+            }
+            ++hook_fail;
+            return nullptr;
+        },
+        .inline_unhooker = [](void *target) -> bool {
+            return DobbyDestroy(target) == 0;
+        },
+        .art_symbol_resolver = [&](std::string_view symbol) -> void * {
+            std::string sym(symbol);
+            void *addr = DobbySymbolResolver("libart.so", sym.c_str());
+            if (addr) {
+                ++sym_ok;
+            } else {
+                ++sym_miss;
+                last_miss = sym;
+            }
+            return addr;
         },
         .art_symbol_prefix_resolver = nullptr,
     };
+#endif
+
     g_lsplant_ready = lsplant::Init(env, init_info);
-    LOGI("LSPlant init result: %d", g_lsplant_ready ? 1 : 0);
+    LOGI("LSPlant init result: %d (sym_ok=%d sym_miss=%d hook_ok=%d hook_fail=%d)",
+         g_lsplant_ready ? 1 : 0, sym_ok, sym_miss, hook_ok, hook_fail);
+    if (!g_lsplant_ready) {
+        err_out = "lsplant_init_failed:sym_ok=" + std::to_string(sym_ok) +
+                  ",sym_miss=" + std::to_string(sym_miss) +
+                  ",hook_ok=" + std::to_string(hook_ok) +
+                  ",hook_fail=" + std::to_string(hook_fail) +
+                  ",last_miss=" + last_miss;
+    }
     return g_lsplant_ready;
 #else
     LOGW("LSPlant/Dobby disabled at compile time");
+    err_out = "lsplant_disabled_at_compile_time";
     return false;
 #endif
 }
 
-bool fetch_agent_dex(zygisk::Api *api, std::vector<uint8_t> &dex_out) {
-    int fd = api->connectCompanion();
-    if (fd < 0) return false;
-    bool ok = write_frame(fd, CMD_GET_AGENT_DEX, nullptr, 0);
-    uint16_t cmd = 0;
-    constexpr uint32_t MAX_DEX_BYTES = 8u * 1024u * 1024u;
-    if (ok) {
-        ok = read_frame(fd, cmd, dex_out, MAX_DEX_BYTES);
+std::string consume_java_exception(JNIEnv *env) {
+    if (!env->ExceptionCheck()) return "";
+    jthrowable exc = env->ExceptionOccurred();
+    env->ExceptionClear();
+    if (!exc) return "unknown_java_exception";
+    jclass cls = env->GetObjectClass(exc);
+    jmethodID to_str = env->GetMethodID(cls, "toString", "()Ljava/lang/String;");
+    auto jstr = static_cast<jstring>(env->CallObjectMethod(exc, to_str));
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        return "java_exception_tostring_failed";
     }
-    ::close(fd);
-    return ok && !dex_out.empty();
+    if (!jstr) return "java_exception";
+    const char *utf = env->GetStringUTFChars(jstr, nullptr);
+    std::string out = utf ? utf : "java_exception";
+    if (utf) env->ReleaseStringUTFChars(jstr, utf);
+    for (char &c : out) {
+        if (c == '"' || c == '\\' || c == '\n' || c == '\r') c = ' ';
+    }
+    return out;
 }
 
 void load_and_start_agent(JNIEnv *env, const std::vector<uint8_t> &dex_bytes) {
@@ -126,6 +272,7 @@ void load_and_start_agent(JNIEnv *env, const std::vector<uint8_t> &dex_bytes) {
     if (!byte_buf) {
         LOGE("NewDirectByteBuffer failed");
         delete[] dex_copy;
+        report_native_status(false, "new_direct_byte_buffer_failed");
         return;
     }
 
@@ -138,8 +285,9 @@ void load_and_start_agent(JNIEnv *env, const std::vector<uint8_t> &dex_bytes) {
         dex_cl_cls, "<init>", "(Ljava/nio/ByteBuffer;Ljava/lang/ClassLoader;)V");
     jobject agent_cl = env->NewObject(dex_cl_cls, dex_cl_ctor, byte_buf, sys_cl);
     if (env->ExceptionCheck() || !agent_cl) {
-        env->ExceptionClear();
-        LOGE("InMemoryDexClassLoader creation failed");
+        std::string err = "inmemory_dex_cl_failed:" + consume_java_exception(env);
+        LOGE("%s", err.c_str());
+        report_native_status(false, err);
         return;
     }
 
@@ -149,8 +297,9 @@ void load_and_start_agent(JNIEnv *env, const std::vector<uint8_t> &dex_bytes) {
     jstring bridge_name = env->NewStringUTF("io.github.tanukisms.agent.NativeBridge");
     auto bridge_cls = static_cast<jclass>(env->CallObjectMethod(agent_cl, load_class, bridge_name));
     if (env->ExceptionCheck() || !bridge_cls) {
-        env->ExceptionClear();
-        LOGE("Failed to load NativeBridge from agent.dex");
+        std::string err = "load_native_bridge_failed:" + consume_java_exception(env);
+        LOGE("%s", err.c_str());
+        report_native_status(false, err);
         return;
     }
 
@@ -163,8 +312,9 @@ void load_and_start_agent(JNIEnv *env, const std::vector<uint8_t> &dex_bytes) {
          reinterpret_cast<void *>(native_companion_exchange)},
     };
     if (env->RegisterNatives(bridge_cls, methods, 3) != 0) {
-        env->ExceptionClear();
-        LOGE("RegisterNatives failed on NativeBridge");
+        std::string err = "register_natives_failed:" + consume_java_exception(env);
+        LOGE("%s", err.c_str());
+        report_native_status(false, err);
         return;
     }
 
@@ -172,20 +322,23 @@ void load_and_start_agent(JNIEnv *env, const std::vector<uint8_t> &dex_bytes) {
     jstring entry_name = env->NewStringUTF("io.github.tanukisms.agent.TanukiAgentEntry");
     auto entry_cls = static_cast<jclass>(env->CallObjectMethod(agent_cl, load_class, entry_name));
     if (env->ExceptionCheck() || !entry_cls) {
-        env->ExceptionClear();
-        LOGE("Failed to load TanukiAgentEntry from agent.dex");
+        std::string err = "load_entry_failed:" + consume_java_exception(env);
+        LOGE("%s", err.c_str());
+        report_native_status(false, err);
         return;
     }
     jmethodID init_mid = env->GetStaticMethodID(entry_cls, "init", "(Ljava/lang/ClassLoader;)V");
     if (!init_mid) {
-        env->ExceptionClear();
-        LOGE("TanukiAgentEntry.init(ClassLoader) not found");
+        std::string err = "init_method_not_found:" + consume_java_exception(env);
+        LOGE("%s", err.c_str());
+        report_native_status(false, err);
         return;
     }
     env->CallStaticVoidMethod(entry_cls, init_mid, sys_cl);
     if (env->ExceptionCheck()) {
-        env->ExceptionClear();
-        LOGE("Exception inside TanukiAgentEntry.init");
+        std::string err = "entry_init_exception:" + consume_java_exception(env);
+        LOGE("%s", err.c_str());
+        report_native_status(false, err);
     } else {
         LOGI("TanukiSMS agent initialized inside com.android.phone");
     }
@@ -196,7 +349,6 @@ public:
     void onLoad(zygisk::Api *api, JNIEnv *env) override {
         api_ = api;
         env_ = env;
-        g_api = api;
     }
 
     void preAppSpecialize(zygisk::AppSpecializeArgs *args) override {
@@ -216,23 +368,53 @@ public:
 
         target_phone_ = true;
         LOGI("Matched target process com.android.phone (uid=%d)", args->uid);
+
+        // Must connectCompanion() in preAppSpecialize while still in zygote context,
+        // and exemptFd() so zygote keeps the socket open across specialization.
+        int fd = api_->connectCompanion();
+        if (fd < 0) {
+            LOGE("connectCompanion failed in preAppSpecialize (errno=%d)", errno);
+            return;
+        }
+
+        bool exempted = api_->exemptFd(fd);
+        {
+            std::lock_guard<std::mutex> lock(g_companion_mutex);
+            g_companion_fd = fd;
+        }
+        LOGI("Companion connected in preAppSpecialize (fd=%d, exempted=%d)", fd, exempted ? 1 : 0);
+
+        report_native_status(
+            false,
+            std::string("pre_specialize_connected:exempt=") + (exempted ? "1" : "0"));
+
+        if (!fetch_agent_dex(agent_dex_bytes_)) {
+            LOGE("Failed to fetch agent.dex from companion in preAppSpecialize");
+            report_native_status(false, "fetch_agent_dex_failed");
+        } else {
+            LOGI("Fetched agent.dex (%zu bytes) in preAppSpecialize", agent_dex_bytes_.size());
+        }
     }
 
     void postAppSpecialize(const zygisk::AppSpecializeArgs *) override {
         if (!target_phone_) return;
 
-        if (!init_lsplant(env_)) {
-            LOGE("Aborting agent load because LSPlant init failed");
+        std::string lsplant_err;
+        if (!init_lsplant(env_, lsplant_err)) {
+            LOGE("Aborting agent load because LSPlant init failed: %s", lsplant_err.c_str());
+            report_native_status(false, lsplant_err);
             return;
         }
 
-        std::vector<uint8_t> dex_bytes;
-        if (!fetch_agent_dex(api_, dex_bytes)) {
-            LOGE("Failed to fetch agent.dex from companion");
+        if (agent_dex_bytes_.empty()) {
+            LOGE("Aborting agent load because agent.dex was not fetched");
+            report_native_status(false, "agent_dex_empty");
             return;
         }
 
-        load_and_start_agent(env_, dex_bytes);
+        load_and_start_agent(env_, agent_dex_bytes_);
+        agent_dex_bytes_.clear();
+        agent_dex_bytes_.shrink_to_fit();
     }
 
     void preServerSpecialize(zygisk::ServerSpecializeArgs *) override {
@@ -243,6 +425,7 @@ private:
     zygisk::Api *api_ = nullptr;
     JNIEnv *env_ = nullptr;
     bool target_phone_ = false;
+    std::vector<uint8_t> agent_dex_bytes_;
 };
 
 } // namespace

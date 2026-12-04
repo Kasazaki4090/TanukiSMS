@@ -4,6 +4,7 @@
 #include <android/log.h>
 #include <atomic>
 #include <cctype>
+#include <cerrno>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -149,9 +150,24 @@ void wake_app_receiver(const std::string &event_id) {
     spawn_detached_exec("/system/bin/am", argv);
 }
 
+void append_companion_log(const std::string &msg) {
+    ensure_dirs();
+    std::string log_path = std::string(LOGS_DIR) + "/companion.log";
+    int fd = ::open(log_path.c_str(), O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600);
+    if (fd >= 0) {
+        std::string line = msg + "\n";
+        write_exact(fd, line.data(), line.size());
+        ::close(fd);
+    }
+}
+
 void handle_ping_status(int fd, const std::string &req_json) {
     ensure_dirs();
-    write_file_atomic_fsync(STATUS_PATH, req_json.data(), req_json.size());
+    if (!write_file_atomic_fsync(STATUS_PATH, req_json.data(), req_json.size())) {
+        append_companion_log("handle_ping_status: write failed errno=" + std::to_string(errno));
+    } else {
+        append_companion_log("handle_ping_status: wrote status.json ok");
+    }
     std::string resp = std::string("{\"ok\":true,\"moduleVersion\":\"") + MODULE_VERSION + "\"}";
     write_json_frame(fd, CMD_PING_STATUS, resp);
 }
@@ -239,10 +255,13 @@ void handle_get_agent_dex(int fd) {
     std::vector<uint8_t> dex_bytes;
     constexpr size_t MAX_DEX_BYTES = 8u * 1024u * 1024u; // 8 MB
     if (!read_file_bytes(AGENT_DEX_PATH, dex_bytes, MAX_DEX_BYTES)) {
-        LOGE("Failed to read %s", AGENT_DEX_PATH);
+        LOGE("Failed to read %s (errno=%d)", AGENT_DEX_PATH, errno);
+        append_companion_log(std::string("handle_get_agent_dex: failed to read ") + AGENT_DEX_PATH +
+                             " errno=" + std::to_string(errno));
         write_frame(fd, CMD_GET_AGENT_DEX, nullptr, 0, 1);
         return;
     }
+    append_companion_log("handle_get_agent_dex: sending " + std::to_string(dex_bytes.size()) + " bytes");
     FrameHeader hdr{FRAME_MAGIC, CMD_GET_AGENT_DEX, 0, static_cast<uint32_t>(dex_bytes.size())};
     if (write_exact(fd, &hdr, sizeof(hdr)) && !dex_bytes.empty()) {
         write_exact(fd, dex_bytes.data(), dex_bytes.size());
@@ -250,32 +269,38 @@ void handle_get_agent_dex(int fd) {
 }
 
 void companion_handler(int client_fd) {
-    uint16_t cmd = 0;
-    std::vector<uint8_t> payload;
-    if (!read_frame(client_fd, cmd, payload)) {
-        ::close(client_fd);
-        return;
-    }
-    std::string payload_str(payload.begin(), payload.end());
-    switch (cmd) {
-        case CMD_PING_STATUS:
-            handle_ping_status(client_fd, payload_str);
+    append_companion_log("companion_handler: connected fd=" + std::to_string(client_fd));
+    while (true) {
+        uint16_t cmd = 0;
+        std::vector<uint8_t> payload;
+        if (!read_frame(client_fd, cmd, payload)) {
+            append_companion_log("companion_handler: closed fd=" + std::to_string(client_fd) +
+                                 " errno=" + std::to_string(errno));
             break;
-        case CMD_GET_RULES:
-            handle_get_rules(client_fd, payload_str);
-            break;
-        case CMD_REPORT_EVENT:
-            handle_report_event(client_fd, payload_str);
-            break;
-        case CMD_AUTO_INPUT:
-            handle_auto_input(client_fd, payload_str);
-            break;
-        case CMD_GET_AGENT_DEX:
-            handle_get_agent_dex(client_fd);
-            break;
-        default:
-            write_json_frame(client_fd, cmd, "{\"ok\":false,\"error\":\"unknown_cmd\"}");
-            break;
+        }
+        append_companion_log("companion_handler: cmd=" + std::to_string(cmd) +
+                             " len=" + std::to_string(payload.size()));
+        std::string payload_str(payload.begin(), payload.end());
+        switch (cmd) {
+            case CMD_PING_STATUS:
+                handle_ping_status(client_fd, payload_str);
+                break;
+            case CMD_GET_RULES:
+                handle_get_rules(client_fd, payload_str);
+                break;
+            case CMD_REPORT_EVENT:
+                handle_report_event(client_fd, payload_str);
+                break;
+            case CMD_AUTO_INPUT:
+                handle_auto_input(client_fd, payload_str);
+                break;
+            case CMD_GET_AGENT_DEX:
+                handle_get_agent_dex(client_fd);
+                break;
+            default:
+                write_json_frame(client_fd, cmd, "{\"ok\":false,\"error\":\"unknown_cmd\"}");
+                break;
+        }
     }
     ::close(client_fd);
 }

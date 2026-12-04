@@ -79,9 +79,31 @@ if (-not $SkipNative) {
 
 Write-Host "[4/4] Packaging Magisk/KernelSU module zip..."
 Copy-Item (Join-Path $PSScriptRoot "template\*") $StageDir -Recurse -Force
+Get-ChildItem -Path $StageDir -Filter ".gitkeep" -Recurse | Remove-Item -Force -ErrorAction SilentlyContinue
 Copy-Item (Join-Path $RepoRoot "Docs_and_Specs\default_rules_preset.json") (Join-Path $StageDir "default_rules_preset.json") -Force
+
+# Ensure LF line endings for shell scripts, module.prop, and sepolicy.rule on Android
+Get-ChildItem -Path $StageDir -Include *.sh,module.prop,sepolicy.rule -File | ForEach-Object {
+    $text = [System.IO.File]::ReadAllText($_.FullName) -replace "`r`n", "`n"
+    [System.IO.File]::WriteAllText($_.FullName, $text, [System.Text.UTF8Encoding]::new($false))
+}
 
 $ZipPath = Join-Path $OutDir "TanukiSMS-Zygisk-$Version.zip"
 if (Test-Path $ZipPath) { Remove-Item -Force $ZipPath }
-Compress-Archive -Path (Join-Path $StageDir "*") -DestinationPath $ZipPath -Force
+
+# Use POSIX forward slashes in zip entries (Compress-Archive writes '\' on Windows PowerShell 5.1)
+Add-Type -AssemblyName System.IO.Compression
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$zip = [System.IO.Compression.ZipFile]::Open($ZipPath, [System.IO.Compression.ZipArchiveMode]::Create)
+try {
+    $stageRootLen = $StageDir.TrimEnd('\', '/').Length + 1
+    Get-ChildItem -Path $StageDir -File -Recurse | ForEach-Object {
+        $entryName = $_.FullName.Substring($stageRootLen).Replace('\', '/')
+        [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+            $zip, $_.FullName, $entryName, [System.IO.Compression.CompressionLevel]::Optimal
+        ) | Out-Null
+    }
+} finally {
+    $zip.Dispose()
+}
 Write-Host "DONE: $ZipPath"

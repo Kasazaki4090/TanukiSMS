@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cerrno>
 #include <cstdint>
 #include <cstring>
 #include <string>
@@ -40,7 +41,11 @@ inline bool read_exact(int fd, void *buf, size_t len) {
     size_t off = 0;
     while (off < len) {
         ssize_t n = ::read(fd, p + off, len - off);
-        if (n <= 0) return false;
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            return false;
+        }
+        if (n == 0) return false;
         off += static_cast<size_t>(n);
     }
     return true;
@@ -51,7 +56,11 @@ inline bool write_exact(int fd, const void *buf, size_t len) {
     size_t off = 0;
     while (off < len) {
         ssize_t n = ::write(fd, p + off, len - off);
-        if (n <= 0) return false;
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            return false;
+        }
+        if (n == 0) return false;
         off += static_cast<size_t>(n);
     }
     return true;
