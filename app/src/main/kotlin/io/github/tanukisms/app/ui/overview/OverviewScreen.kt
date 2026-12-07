@@ -3,6 +3,11 @@
 package io.github.tanukisms.app.ui.overview
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -155,7 +160,11 @@ fun OverviewScreen(
                         )
                     }
 
-                    AnimatedVisibility(visible = showDiagnostics) {
+                    AnimatedVisibility(
+                        visible = showDiagnostics,
+                        enter = expandVertically(tween(180)) + fadeIn(tween(150)),
+                        exit = shrinkVertically(tween(160)) + fadeOut(tween(120)),
+                    ) {
                         Column(
                             modifier = Modifier.padding(top = 12.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp),

@@ -1,5 +1,10 @@
 package io.github.tanukisms.app.ui
 
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.icons.Icons
@@ -122,6 +127,10 @@ fun TanukiApp(viewModel: MainViewModel) {
         NavHost(
             navController = navController,
             startDestination = TopTab.OVERVIEW.route,
+            enterTransition = { fadeIn(tween(150)) },
+            exitTransition = { fadeOut(tween(150)) },
+            popEnterTransition = { fadeIn(tween(150)) },
+            popExitTransition = { fadeOut(tween(150)) },
         ) {
             composable(TopTab.OVERVIEW.route) {
                 OverviewScreen(
@@ -178,14 +187,26 @@ fun TanukiApp(viewModel: MainViewModel) {
                 )
             }
 
-            composable(SecondaryRoute.SANDBOX) {
+            composable(
+                route = SecondaryRoute.SANDBOX,
+                enterTransition = { slideInHorizontally(tween(200)) { it / 6 } + fadeIn(tween(200)) },
+                exitTransition = { fadeOut(tween(150)) },
+                popEnterTransition = { fadeIn(tween(150)) },
+                popExitTransition = { slideOutHorizontally(tween(180)) { it / 6 } + fadeOut(tween(160)) },
+            ) {
                 RuleSandboxScreen(
                     onBack = { navController.popBackStack() },
                     onEvaluate = viewModel::evaluateSandbox,
                 )
             }
 
-            composable(SecondaryRoute.FILTER_RULES) {
+            composable(
+                route = SecondaryRoute.FILTER_RULES,
+                enterTransition = { slideInHorizontally(tween(200)) { it / 6 } + fadeIn(tween(200)) },
+                exitTransition = { fadeOut(tween(150)) },
+                popEnterTransition = { fadeIn(tween(150)) },
+                popExitTransition = { slideOutHorizontally(tween(180)) { it / 6 } + fadeOut(tween(160)) },
+            ) {
                 FilterRulesScreen(
                     filters = rules.filters,
                     onBack = { navController.popBackStack() },
@@ -194,7 +215,13 @@ fun TanukiApp(viewModel: MainViewModel) {
                 )
             }
 
-            composable(SecondaryRoute.OTP_RULES) {
+            composable(
+                route = SecondaryRoute.OTP_RULES,
+                enterTransition = { slideInHorizontally(tween(200)) { it / 6 } + fadeIn(tween(200)) },
+                exitTransition = { fadeOut(tween(150)) },
+                popEnterTransition = { fadeIn(tween(150)) },
+                popExitTransition = { slideOutHorizontally(tween(180)) { it / 6 } + fadeOut(tween(160)) },
+            ) {
                 OtpRulesScreen(
                     otpConfig = rules.otpConfig,
                     onBack = { navController.popBackStack() },
@@ -204,7 +231,13 @@ fun TanukiApp(viewModel: MainViewModel) {
                 )
             }
 
-            composable(SecondaryRoute.JSON_IMPORT_EXPORT) {
+            composable(
+                route = SecondaryRoute.JSON_IMPORT_EXPORT,
+                enterTransition = { slideInHorizontally(tween(200)) { it / 6 } + fadeIn(tween(200)) },
+                exitTransition = { fadeOut(tween(150)) },
+                popEnterTransition = { fadeIn(tween(150)) },
+                popExitTransition = { slideOutHorizontally(tween(180)) { it / 6 } + fadeOut(tween(160)) },
+            ) {
                 JsonImportExportScreen(
                     onBack = { navController.popBackStack() },
                     onExportJson = viewModel::exportTanukiJson,
